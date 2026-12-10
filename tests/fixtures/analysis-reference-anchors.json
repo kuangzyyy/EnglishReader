@@ -1,0 +1,45 @@
+[
+  {
+    "file": "acl-2024.pdf",
+    "title": "UniGen",
+    "page": 1,
+    "anchors": [
+      "Universal Domain Generalization",
+      "Abstract",
+      "Although pre-trained",
+      "Introduction",
+      "As the size",
+      "However, the approaches",
+      "Meanwhile"
+    ]
+  },
+  {
+    "file": "acl-2024.pdf",
+    "title": "UniGen",
+    "page": 2,
+    "anchors": [
+      "Table 1",
+      "We extend",
+      "Our experiments",
+      "Related Work",
+      "into daily services",
+      "Methods for Learning",
+      "Researchers have explored"
+    ]
+  },
+  {
+    "file": "calculus-checked.pdf",
+    "title": "Calculus Volume 1 (OpenStax excerpt)",
+    "page": 2,
+    "anchors": [
+      "Figure 1.17",
+      "Find the slope of the line",
+      "Solution",
+      "The slope of the line is",
+      "To find an equation",
+      "Example 1.13",
+      "A Linear Distance Function",
+      "Jessica leaves"
+    ]
+  }
+]

@@ -1,6 +1,47 @@
 use tauri::{AppHandle, Manager, WebviewWindow, ipc::Response};
 use tauri_plugin_dialog::DialogExt;
 
+#[tauri::command]
+pub async fn parse_analysis(
+    app: AppHandle,
+    request: crate::storage::analysis::AnalysisRequest,
+) -> Result<serde_json::Value, CommandError> {
+    worker(app, move |storage, _| {
+        crate::storage::analysis::run(storage, request)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn export_analysis(
+    app: AppHandle,
+    window: WebviewWindow,
+    id: i64,
+) -> Result<bool, CommandError> {
+    let program = app.clone();
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        program
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("导出 PDF 解析结果")
+            .set_file_name("englishreader-analysis.json")
+            .add_filter("JSON", &["json"])
+            .blocking_save_file()
+            .and_then(|path| path.into_path().ok())
+    })
+    .await
+    .map_err(|_| AppError::Internal)?;
+    let Some(path) = path else {
+        return Ok(false);
+    };
+    worker(app, move |storage, _| {
+        crate::storage::analysis::export_document(storage, id, &path)?;
+        Ok(true)
+    })
+    .await
+}
+
 use crate::{
     error::{AppError, CommandError},
     storage::{

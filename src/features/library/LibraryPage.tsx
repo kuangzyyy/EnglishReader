@@ -15,6 +15,7 @@ import { toAppError } from "../../shared/ipc";
 import { libraryApi } from "../../shared/library-api";
 import type { LibraryDocument } from "../../shared/library-api";
 import { Thumbnail } from "../pdf/Thumbnail";
+import { AnalysisStatus } from "../analysis/status";
 import type { LibraryState } from "./useLibrary";
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -75,6 +76,7 @@ function Book({
           <progress max="100" value={percentage} aria-label="阅读百分比" />
         </div>
       </a>
+      <AnalysisStatus id={book.id} />
       <div className="book-footer">
         <dl>
           <div>

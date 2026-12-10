@@ -1,5 +1,122 @@
 @import "tailwindcss";
 
+.analysis-measure {
+  position: fixed !important;
+  inset: auto !important;
+  top: 0 !important;
+  left: -20000px !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.analysis-status {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.75rem;
+  padding: 0 1rem 0.25rem;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.analysis-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+}
+.analysis-overlay span {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #007895a1;
+  color: #58391c;
+  font: 10px system-ui;
+  white-space: nowrap;
+}
+.analysis-sentence span {
+  background: #ffc25320;
+  border-color: #946600bf;
+}
+.analysis-paragraph span {
+  background: #3384b51a;
+  border-color: #174cbc95;
+}
+.analysis-order span {
+  border-color: #946600bf;
+  text-shadow: 0 0 3px white;
+}
+.analysis-overlay span.analysis-uncertain {
+  border-style: dashed;
+  border-color: #9b520c;
+}
+.analysis-overlay span.analysis-selection {
+  border: 2px solid #9e165a;
+  background: #dc277330;
+}
+.analysis-panel {
+  z-index: 5;
+  position: absolute;
+  right: 0.875rem;
+  bottom: 0.875rem;
+  width: min(27rem, calc(100% - 1.75rem));
+  max-height: 50%;
+  overflow: auto;
+  box-shadow: 0 6px 24px #112d2729;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.8rem;
+}
+.analysis-controls,
+.analysis-inspect,
+.analysis-locate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.analysis-controls h2 {
+  font-size: 0.9rem;
+}
+.analysis-controls .segmented {
+  margin-left: auto;
+}
+.analysis-controls button {
+  padding: 0.25rem 0.4rem;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.analysis-controls button[aria-pressed="true"] {
+  background: var(--color-accent-soft);
+}
+.analysis-panel p {
+  margin: 0.5rem 0;
+}
+.analysis-panel code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 0.68rem;
+}
+.analysis-panel textarea {
+  width: 100%;
+  max-height: 4rem;
+  border: 1px solid var(--color-line);
+}
+.analysis-panel details[open] {
+  flex-basis: 100%;
+}
+.analysis-panel .button,
+.analysis-panel .field {
+  min-height: 1.7rem;
+  height: 1.7rem;
+  font-size: 0.75rem;
+}
+.analysis-panel .field {
+  width: 8.5rem;
+}
+.analysis-warning {
+  color: #734c15;
+}
+
 @theme {
   --font-sans:
     "Segoe UI Variable", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;

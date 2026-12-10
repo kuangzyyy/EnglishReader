@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
 import { EmptyState } from "../components/EmptyState";
 import { LibraryPage } from "../features/library/LibraryPage";
 import { useLibrary } from "../features/library/useLibrary";
+import { scheduleAnalysis } from "../features/analysis/queue";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { VocabularyPage } from "../features/vocabulary/VocabularyPage";
 import { pageFromHash, pageIds, pages, readerIdFromHash } from "./navigation";
@@ -39,6 +40,7 @@ export function App() {
   const readerId = readerIdFromHash(hash);
   const library = useLibrary();
   const { refresh } = library;
+  useEffect(scheduleAnalysis, []);
   useEffect(() => {
     if (page === "library") void refresh();
   }, [page, refresh]);

@@ -6,7 +6,8 @@ import type {
   ReadingPosition,
   ZoomMode,
 } from "../../shared/library-api";
-import { screenToPdf } from "./coordinates";
+import { pdfToScreen, screenToPdf } from "./coordinates";
+import type { Box } from "../analysis/types";
 import type { ScreenPoint } from "./coordinates";
 
 export type OutlineNode = Omit<
@@ -224,6 +225,47 @@ export async function createViewer(
     },
     outline(destination: NonNullable<OutlineNode["dest"]>) {
       return linkService.goToDestination(destination);
+    },
+    async locate(position: ReadingPosition) {
+      const view = viewer.getPageView(position.page - 1);
+      if (view && !view.pdfPage) {
+        const page = await document.getPage(position.page);
+        signal.throwIfAborted();
+        if (!view.pdfPage) view.setPdfPage(page);
+      }
+      if (!view || position.pdfX === null || position.pdfY === null) {
+        goTo(position);
+        return;
+      }
+      const [x, y] = view.viewport.convertToViewportPoint(
+        position.pdfX,
+        position.pdfY,
+      );
+      const [pdfX, pdfY] = view.viewport.convertToPdfPoint(
+        Math.max(0, x - container.clientWidth / 3),
+        Math.max(0, y - container.clientHeight / 2),
+      );
+      goTo({ page: position.page, pdfX, pdfY });
+    },
+    textLayerFor(page: number) {
+      const div = viewer.getPageView(page - 1)?.div as
+        HTMLDivElement | undefined;
+      return div?.isConnected
+        ? div.querySelector<HTMLElement>(".textLayer")
+        : null;
+    },
+    clientBox(page: number, box: Box): Box | null {
+      const view = viewer.getPageView(page - 1);
+      if (!view?.div.isConnected || !view.pdfPage) return null;
+      const bounds = view.div.getBoundingClientRect();
+      const a = pdfToScreen({ x: box[0], y: box[1] }, bounds, view.viewport);
+      const b = pdfToScreen({ x: box[2], y: box[3] }, bounds, view.viewport);
+      return [
+        Math.min(a.x, b.x),
+        Math.min(a.y, b.y),
+        Math.max(a.x, b.x),
+        Math.max(a.y, b.y),
+      ];
     },
     pointAt(screen: ScreenPoint): { page: number; pdf: ScreenPoint } | null {
       const hit = window.document

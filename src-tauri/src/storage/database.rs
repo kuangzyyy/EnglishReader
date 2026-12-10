@@ -7,6 +7,7 @@ use crate::error::AppError;
 pub const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_app_metadata.sql"),
     include_str!("../../migrations/0002_library.sql"),
+    include_str!("../../migrations/0003_analysis.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
@@ -56,7 +57,7 @@ mod tests {
         drop(connection);
 
         let connection = open(&path).unwrap();
-        assert_eq!(version(&connection).unwrap(), 2);
+        assert_eq!(version(&connection).unwrap(), 3);
         let value: String = connection
             .query_row(
                 "SELECT value FROM app_metadata WHERE key = ?1",
@@ -91,15 +92,15 @@ mod tests {
     #[test]
     fn rejects_newer_schemas_without_resetting_version() {
         let mut connection = Connection::open_in_memory().unwrap();
-        connection.pragma_update(None, "user_version", 3).unwrap();
+        connection.pragma_update(None, "user_version", 4).unwrap();
         assert!(matches!(
             migrate(&mut connection, MIGRATIONS),
             Err(AppError::DatabaseTooNew {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             })
         ));
-        assert_eq!(version(&connection).unwrap(), 3);
+        assert_eq!(version(&connection).unwrap(), 4);
     }
 
     #[test]
@@ -115,7 +116,7 @@ mod tests {
         .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 2);
+        assert_eq!(version(&db).unwrap(), 3);
         assert_eq!(
             db.query_row(
                 "SELECT value FROM app_metadata WHERE key='legacy_probe'",

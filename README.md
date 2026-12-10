@@ -2,9 +2,9 @@
 
 EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。它保留 PDF 原始版式，后续将提供本地查词、AI 语境释义、全文翻译和阅读辅助。
 
-当前版本 `0.2.0` 对应阶段 1。可以从 Windows 文件选择窗口或通过拖拽批量导入 PDF。书架支持查找、排序、改名和删除，阅读器支持原始页面阅读、目录、缩略图、全文搜索、文字选择、书签和恢复阅读位置。
+当前版本 `0.3.0` 对应阶段 2。书架和阅读器延续阶段 1 功能。PDF 导入后会自动在本地建立原始文本、版面、段落、句子和单词出现索引。书架显示解析进度，关闭软件后会从已提交页面继续解析。
 
-阶段 1 可以直接打开未翻译的 PDF，全文处理准入安排在阶段 4。扫描页可查看页面，文字搜索需要 PDF 文本层。密码保护的 PDF 会提示用户先解密。生词本和 AI 设置为后续阶段入口。
+阶段 2 可以直接打开未翻译的 PDF，全文处理准入安排在阶段 4。扫描页可查看页面，文字搜索和索引需要 PDF 文本层。密码保护的 PDF 会提示用户先解密。生词本和 AI 设置为后续阶段入口。
 
 ## Windows 开发
 
@@ -56,5 +56,20 @@ pnpm test:windows
 ```
 
 阅读器支持 Ctrl+F 搜索、Ctrl+D 添加书签、Ctrl 滚轮缩放、方向键翻页和 F11 专注模式。选中文本后可使用 Ctrl+C 复制。
+
+在阅读器按 **Ctrl+Alt+I** 可打开解析调试浮层。浮层可以切换坐标框和阅读顺序，单击查看单词 ID，双击查看句子 ID，按 ID 跳转或导出 JSON。调试浮层保留页面原有布局与原生选择。
+
+阶段 2 的测试复用阶段 1 的 `.tmp/pdf-fixtures`，并需要两个带署名的公开参考 PDF。它们只用于本地验收。
+
+```powershell
+New-Item -ItemType Directory -Force .tmp/pdf-stage2/references | Out-Null
+curl.exe -fL https://aclanthology.org/2024.emnlp-main.1.pdf -o .tmp/pdf-stage2/references/acl-2024.pdf
+curl.exe -fL https://assets.openstax.org/oscms-prodcms/media/documents/CalculusVolume1-OP.pdf -o .tmp/pdf-stage2/references/openstax-calculus.pdf
+python tests/fixtures/analysis.py .tmp/pdf-stage2 --calculus-source .tmp/pdf-stage2/references/openstax-calculus.pdf
+pnpm desktop:build
+pnpm test:analysis
+```
+
+要验收实际 Windows 显示缩放，在系统显示设置中选定缩放，退出旧测试窗口，在启动测试前设置 `$env:ENGLISHREADER_EXPECT_WINDOW_DPI`。例如 100% 对应 `96`，150% 对应 `144`。测试读取原生窗口 DPI 并校验 WebView2 的像素比例。未设置变量时，测试还会以 WebView2 的 1.5 倍像素比复查定位。
 
 项目文档见 [产品需求](docs/REQUIREMENTS.md)、[技术架构](docs/ARCHITECTURE.md)、[开发路线](docs/ROADMAP.md)和[验收记录](docs/PROGRESS.md)。项目采用 [MIT 许可证](LICENSE)。

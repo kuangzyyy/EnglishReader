@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][int]$AppProcessId,
-    [Parameter(Mandatory)][string]$FileList
+    [Parameter(Mandatory)][string]$FileList,
+    [switch]$Save
 )
 
 $ErrorActionPreference = 'Stop'
@@ -54,19 +55,22 @@ public static class NativePdfPicker {
 '@
 
 $documents = Get-Content -Raw -Encoding UTF8 -LiteralPath $FileList | ConvertFrom-Json
+$nameId = if ($Save) { 1001 } else { 1148 }
 $deadline = (Get-Date).AddSeconds(12)
 do {
     $dialog = [NativePdfPicker]::FindDialog($AppProcessId)
     if ($dialog -ne [IntPtr]::Zero) {
-        $nameHandle = [NativePdfPicker]::FindChild($dialog, 1148, 'Edit')
+        $nameHandle = [NativePdfPicker]::FindChild($dialog, $nameId, 'Edit')
         $openHandle = [NativePdfPicker]::FindChild($dialog, 1, 'Button')
         if ($nameHandle -ne [IntPtr]::Zero -and $openHandle -ne [IntPtr]::Zero) { break }
     }
     Start-Sleep -Milliseconds 200
 } until ((Get-Date) -ge $deadline)
-if (!$nameHandle -or !$openHandle) { throw 'Windows PDF picker fields were not found' }
 
-$text = ($documents | ForEach-Object { '"' + $_ + '"' }) -join ' '
+if ($nameHandle -eq [IntPtr]::Zero -or $openHandle -eq [IntPtr]::Zero) { throw 'Windows file dialog fields were not found' }
+$text = if ($Save) { [string]($documents | Select-Object -First 1) } else {
+    ($documents | ForEach-Object { '"' + $_ + '"' }) -join ' '
+}
 $messageResult = [IntPtr]::Zero
 $sent = [NativePdfPicker]::SendMessageTimeout(
     $nameHandle, 12, [IntPtr]::Zero, $text, 2, 3000, [ref]$messageResult

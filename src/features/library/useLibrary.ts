@@ -4,6 +4,7 @@ import { toAppError } from "../../shared/ipc";
 import { libraryApi } from "../../shared/library-api";
 import type { LibraryDocument } from "../../shared/library-api";
 import { pdfErrorMessage } from "../pdf/errors";
+import { scheduleAnalysis } from "../analysis/queue";
 
 export function useLibrary() {
   const [documents, setDocuments] = useState<LibraryDocument[]>([]);
@@ -57,8 +58,10 @@ export function useLibrary() {
               loadingTask = loadPdf({ kind: "staged", id: ticket }, byteSize);
               const metadata = await readPdfMetadata(await loadingTask.promise);
               await loadingTask.destroy();
-              if (await libraryApi.commitImport(ticket, metadata)) added++;
-              else duplicates++;
+              if (await libraryApi.commitImport(ticket, metadata)) {
+                added++;
+                scheduleAnalysis();
+              } else duplicates++;
             } catch (error) {
               failures.push(`${fileName}：${pdfErrorMessage(error)}`);
             } finally {

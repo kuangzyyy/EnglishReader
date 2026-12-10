@@ -42,6 +42,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::storage_status,
+            commands::parse_analysis,
+            commands::export_analysis,
             commands::pick_documents,
             commands::next_import,
             commands::commit_import,

@@ -11,6 +11,7 @@ import { ReaderSidebar } from "./ReaderSidebar";
 import type { SideTab } from "./ReaderSidebar";
 import { ReaderToolbar } from "./ReaderToolbar";
 import { createViewer } from "./viewer";
+import { DebugPanel } from "../analysis/DebugPanel";
 import type { FindState, OutlineNode, Viewer } from "./viewer";
 import "pdfjs-dist/web/pdf_viewer.css";
 
@@ -91,6 +92,7 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
   const [right, setRight] = useState(false);
   const [focused, setFocused] = useState(false);
   const [ready, setReady] = useState(false);
+  const [debug, setDebug] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [scanPage, setScanPage] = useState<number>();
@@ -192,6 +194,16 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
   }, [id, document.byteSize, initial, flush]);
 
   const page = progress.page;
+  useEffect(() => {
+    function toggle(event: KeyboardEvent) {
+      if (event.ctrlKey && event.altKey && event.code === "KeyI") {
+        event.preventDefault();
+        setDebug((value) => !value);
+      }
+    }
+    window.addEventListener("keydown", toggle);
+    return () => window.removeEventListener("keydown", toggle);
+  }, []);
   useEffect(() => {
     if (!pdf || !ready) return;
     let current = true;
@@ -397,6 +409,16 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
           >
             <div ref={element} className="pdfViewer" />
           </div>
+          {debug && ready && (
+            <DebugPanel
+              id={id}
+              page={page}
+              viewer={viewer}
+              scroll={container}
+              scale={progress.scale}
+              rotation={progress.rotation}
+            />
+          )}
           {error ? (
             <p className="reader-overlay text-error" role="alert">
               {error}
