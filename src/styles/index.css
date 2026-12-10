@@ -1,0 +1,81 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Segoe UI Variable", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --color-ink: #192b23;
+  --color-muted: #53645b;
+  --color-paper: #f6f5ef;
+  --color-panel: #fffefa;
+  --color-line: #dce1d9;
+  --color-accent: #245742;
+  --color-accent-soft: #e0eee4;
+  --color-error: #902e33;
+  --radius-panel: 1.125rem;
+}
+
+@layer base {
+  body {
+    @apply m-0 bg-paper font-sans text-ink antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-4 outline-accent;
+  }
+  h1 {
+    @apply text-3xl leading-tight font-semibold;
+  }
+  h2 {
+    @apply text-lg leading-snug font-semibold;
+  }
+}
+
+@layer components {
+  .app-shell {
+    @apply min-h-screen md:grid md:grid-cols-[14rem_minmax(0,1fr)];
+  }
+  .sidebar {
+    @apply border-b border-line bg-panel p-5 md:border-r md:border-b-0;
+  }
+  .brand {
+    @apply flex items-center gap-3 px-2 py-2 text-base font-semibold;
+  }
+  .brand-mark {
+    @apply grid size-9 shrink-0 place-items-center rounded-xl bg-accent text-white;
+  }
+  .main-navigation {
+    @apply mt-6 grid grid-cols-2 gap-1 md:mt-10 md:grid-cols-1;
+  }
+  .navigation-link {
+    @apply flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-muted;
+  }
+  .navigation-link:hover {
+    @apply bg-paper text-ink;
+  }
+  .navigation-link[aria-current="page"] {
+    @apply bg-accent-soft font-semibold text-accent;
+  }
+  .main-content {
+    @apply mx-auto w-full max-w-[78rem] px-5 py-7 md:px-10 md:py-10;
+  }
+  .panel {
+    @apply rounded-panel border border-line bg-panel;
+  }
+  .empty-state {
+    @apply grid min-h-80 content-center justify-items-center gap-3 px-5 py-12 text-center;
+  }
+  .empty-mark {
+    @apply mb-2 grid size-16 place-items-center rounded-2xl bg-accent-soft text-accent;
+  }
+  .storage-details {
+    @apply grid gap-3 text-sm;
+  }
+  .storage-details > div {
+    @apply grid gap-1 sm:grid-cols-[8rem_minmax(0,1fr)];
+  }
+  .storage-details dt {
+    @apply text-muted;
+  }
+  .button {
+    @apply min-h-10 cursor-pointer rounded-lg border border-line px-4 font-medium text-accent hover:bg-accent-soft;
+  }
+}
