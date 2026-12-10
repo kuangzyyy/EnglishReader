@@ -1,0 +1,248 @@
+import { AnnotationEditorType, AnnotationMode } from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import type {
+  Progress,
+  ReadingMode,
+  ReadingPosition,
+  ZoomMode,
+} from "../../shared/library-api";
+import { screenToPdf } from "./coordinates";
+import type { ScreenPoint } from "./coordinates";
+
+export type OutlineNode = Omit<
+  Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>[number],
+  "items"
+> & { items: OutlineNode[] };
+
+export interface FindState {
+  total: number;
+  current: number;
+  pages: { page: number; count: number }[];
+}
+
+interface ViewCallbacks {
+  ready(): void;
+  changed(progress: Progress): void;
+  results(results: FindState): void;
+  error(error: unknown): void;
+}
+
+export async function createViewer(
+  container: HTMLDivElement,
+  element: HTMLDivElement,
+  document: PDFDocumentProxy,
+  initial: Progress | null,
+  callbacks: ViewCallbacks,
+  signal: AbortSignal,
+) {
+  const {
+    EventBus,
+    PDFViewer,
+    PDFLinkService,
+    PDFFindController,
+    ScrollMode,
+    GenericL10n,
+  } = await import("pdfjs-dist/web/pdf_viewer.mjs");
+  signal.throwIfAborted();
+
+  const eventBus = new EventBus();
+  const linkService = new PDFLinkService({ eventBus });
+  linkService.externalLinkEnabled = false;
+  const findController = new PDFFindController({ eventBus, linkService });
+  const viewer = new PDFViewer({
+    container,
+    viewer: element,
+    eventBus,
+    linkService,
+    findController,
+    l10n: new GenericL10n("zh-CN"),
+    annotationMode: AnnotationMode.ENABLE,
+    annotationEditorMode: AnnotationEditorType.DISABLE,
+    enableAutoLinking: false,
+    imagesRightClickMinSize: -1,
+    removePageBorders: true,
+    maxCanvasPixels: 4 * 1024 * 1024,
+    minDurationToUpdateCanvas: 120,
+  });
+  linkService.setViewer(viewer);
+  linkService.setDocument(document);
+
+  let ready = false;
+  let lastLocation: ReadingPosition | null = null;
+  function snapshot(): Progress | null {
+    if (!ready || signal.aborted) return null;
+    const page = viewer.currentPageNumber;
+    const location =
+      lastLocation?.page === page
+        ? lastLocation
+        : { page, pdfX: null, pdfY: null };
+    const zoom = viewer.currentScaleValue;
+    return {
+      ...location,
+      scale: viewer.currentScale,
+      zoomMode: zoom === "page-width" || zoom === "page-fit" ? zoom : "custom",
+      readingMode:
+        viewer.scrollMode === ScrollMode.PAGE ? "single" : "continuous",
+      rotation: viewer.pagesRotation,
+    };
+  }
+
+  function notify() {
+    const state = snapshot();
+    if (state) callbacks.changed(state);
+  }
+
+  function goTo(position: ReadingPosition) {
+    const pageNumber = Math.min(document.numPages, Math.max(1, position.page));
+    lastLocation = { ...position, page: pageNumber };
+    viewer.scrollPageIntoView({
+      pageNumber,
+      destArray:
+        position.pdfX === null || position.pdfY === null
+          ? undefined
+          : [null, { name: "XYZ" }, position.pdfX, position.pdfY, null],
+      ignoreDestinationZoom: true,
+      allowNegativeOffset: true,
+    });
+    notify();
+  }
+
+  const options = { signal };
+  eventBus.on(
+    "pagesinit",
+    () => {
+      void (async () => {
+        try {
+          if (initial) {
+            const target = Math.min(initial.page, document.numPages);
+            const view = viewer.getPageView(target - 1);
+            if (view && !view.pdfPage) {
+              const page = await document.getPage(target);
+              signal.throwIfAborted();
+              if (!view.pdfPage) view.setPdfPage(page);
+            }
+            viewer.scrollMode =
+              initial.readingMode === "single"
+                ? ScrollMode.PAGE
+                : ScrollMode.VERTICAL;
+            viewer.pagesRotation = initial.rotation;
+            viewer.currentScaleValue =
+              initial.zoomMode === "custom"
+                ? String(initial.scale)
+                : initial.zoomMode;
+            goTo(initial);
+          } else viewer.currentScaleValue = "page-width";
+          ready = true;
+          viewer.update();
+          callbacks.ready();
+          notify();
+        } catch (error) {
+          if (!signal.aborted) callbacks.error(error);
+        }
+      })();
+    },
+    options,
+  );
+
+  eventBus.on(
+    "updateviewarea",
+    ({
+      location,
+    }: {
+      location: { pageNumber: number; left: number; top: number };
+    }) => {
+      lastLocation = {
+        page: location.pageNumber,
+        pdfX: location.left,
+        pdfY: location.top,
+      };
+      notify();
+    },
+    options,
+  );
+  eventBus.on("pagechanging", notify, options);
+  eventBus.on("scalechanging", notify, options);
+  eventBus.on("scrollmodechanged", notify, options);
+  eventBus.on("rotationchanging", notify, options);
+  eventBus.on(
+    "pagerendered",
+    ({ error }: { error?: unknown }) => {
+      if (error) callbacks.error(error);
+    },
+    options,
+  );
+
+  const searchUpdate = ({
+    matchesCount,
+  }: {
+    matchesCount: { total: number; current: number };
+  }) => {
+    const pages: FindState["pages"] = [];
+    findController.pageMatches?.forEach((matches: number[], index) => {
+      if (matches?.length)
+        pages.push({ page: index + 1, count: matches.length });
+    });
+    callbacks.results({ ...matchesCount, pages });
+  };
+  eventBus.on("updatefindmatchescount", searchUpdate, options);
+  eventBus.on("updatefindcontrolstate", searchUpdate, options);
+  viewer.setDocument(document);
+
+  return {
+    snapshot,
+    goTo,
+    setZoom(mode: ZoomMode, factor?: number) {
+      viewer.currentScaleValue =
+        mode === "custom"
+          ? String(Math.min(5, Math.max(0.25, factor ?? viewer.currentScale)))
+          : mode;
+      notify();
+    },
+    zoomBy(factor: number) {
+      this.setZoom("custom", viewer.currentScale * factor);
+    },
+    setMode(mode: ReadingMode) {
+      viewer.scrollMode =
+        mode === "single" ? ScrollMode.PAGE : ScrollMode.VERTICAL;
+      notify();
+    },
+    rotate() {
+      viewer.pagesRotation = (viewer.pagesRotation + 90) % 360;
+      notify();
+    },
+    find(query: string, again = false, previous = false) {
+      eventBus.dispatch("find", {
+        source: container,
+        type: again ? "again" : "",
+        query,
+        highlightAll: true,
+        entireWord: false,
+        caseSensitive: false,
+        matchDiacritics: false,
+        findPrevious: previous,
+      });
+    },
+    outline(destination: NonNullable<OutlineNode["dest"]>) {
+      return linkService.goToDestination(destination);
+    },
+    pointAt(screen: ScreenPoint): { page: number; pdf: ScreenPoint } | null {
+      const hit = window.document
+        .elementFromPoint(screen.x, screen.y)
+        ?.closest<HTMLElement>(".page[data-page-number]");
+      if (!hit || !element.contains(hit)) return null;
+      const page = Number(hit.dataset.pageNumber);
+      const view = viewer.getPageView(page - 1);
+      if (!view?.pdfPage) return null;
+      return {
+        page,
+        pdf: screenToPdf(screen, hit.getBoundingClientRect(), view.viewport),
+      };
+    },
+    destroy() {
+      viewer.setDocument(null);
+      linkService.setDocument(null);
+    },
+  };
+}
+
+export type Viewer = Awaited<ReturnType<typeof createViewer>>;

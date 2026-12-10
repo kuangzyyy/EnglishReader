@@ -1,0 +1,9 @@
+pdfjs-page-landmark =
+    .aria-label = 第 { $page } 页
+pdfjs-annotation-date-string = { $date } { $time }
+pdfjs-annotation-type =
+    .alt = { $type } 注释
+pdfjs-loading-error = 无法加载 PDF。
+pdfjs-invalid-file-error = PDF 文件无效或已损坏。
+pdfjs-missing-file-error = 找不到 PDF 文件。
+pdfjs-unexpected-response-error = 无法读取 PDF 数据。

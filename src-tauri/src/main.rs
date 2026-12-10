@@ -5,11 +5,25 @@ mod error;
 mod logging;
 mod storage;
 
-use storage::{AppPaths, Storage};
-use tauri::Manager;
+use storage::{AppPaths, Storage, imports::Imports};
+use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Imports::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event
+            {
+                match window.state::<Imports>().enqueue(paths.clone()) {
+                    Ok(count) => {
+                        let _ = window.emit("library-drop", count);
+                    }
+                    Err(error) => tracing::warn!(%error, "could not queue native drop"),
+                }
+            }
+        })
         .setup(|app| {
             let paths = AppPaths::new(app.path().app_local_data_dir()?);
             logging::init(&paths.logs);
@@ -26,7 +40,23 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::storage_status])
+        .invoke_handler(tauri::generate_handler![
+            commands::storage_status,
+            commands::pick_documents,
+            commands::next_import,
+            commands::commit_import,
+            commands::discard_import,
+            commands::read_pdf_part,
+            commands::list_documents,
+            commands::open_document,
+            commands::rename_document,
+            commands::delete_document,
+            commands::save_reading_progress,
+            commands::add_bookmark,
+            commands::delete_bookmark,
+            commands::get_thumbnail,
+            commands::save_thumbnail,
+        ])
         .run(tauri::generate_context!())
         .expect("无法启动 EnglishReader 桌面应用");
 }

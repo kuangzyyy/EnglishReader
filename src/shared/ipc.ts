@@ -10,6 +10,12 @@ export type AppErrorCode =
   | "storage_unavailable"
   | "database_unavailable"
   | "database_too_new"
+  | "storage_in_use"
+  | "disk_full"
+  | "file_unavailable"
+  | "invalid_pdf"
+  | "missing_document"
+  | "invalid_document"
   | "internal";
 
 const errorMessages: Record<AppErrorCode, string> = {
@@ -17,6 +23,12 @@ const errorMessages: Record<AppErrorCode, string> = {
   storage_unavailable: "无法创建本地数据目录，请检查目录权限后重试。",
   database_unavailable: "无法打开本地数据库，请重试。",
   database_too_new: "本地数据库需要较新版本的软件。",
+  storage_in_use: "另一个 EnglishReader 窗口正在使用此书架，请关闭它后重试。",
+  disk_full: "磁盘空间不足，无法保存此文件。",
+  file_unavailable: "无法读取或保存本地文件，请检查文件和目录权限。",
+  invalid_pdf: "这个文件不是有效的 PDF，或文件已损坏。",
+  missing_document: "找不到此文档或本地 PDF 副本。",
+  invalid_document: "文档数据无效，请检查输入后重试。",
   internal: "暂时无法读取本地存储状态，请重试。",
 };
 
@@ -40,12 +52,19 @@ export function toAppError(error: unknown): AppError {
   return new AppError("internal");
 }
 
-export async function getStorageStatus(): Promise<StorageStatus> {
+export async function desktopCommand<T>(
+  name: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
   if (!isTauri()) throw new AppError("desktop_required");
 
   try {
-    return await invoke<StorageStatus>("storage_status");
+    return await invoke<T>(name, args);
   } catch (error) {
     throw toAppError(error);
   }
+}
+
+export function getStorageStatus(): Promise<StorageStatus> {
+  return desktopCommand("storage_status");
 }

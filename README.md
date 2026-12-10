@@ -1,12 +1,14 @@
 # EnglishReader
 
-EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。正式版计划保留 PDF 原始版式，提供本地查词、AI 语境释义、全文翻译和阅读辅助。
+EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。它保留 PDF 原始版式，后续将提供本地查词、AI 语境释义、全文翻译和阅读辅助。
 
-当前版本 `0.1.0` 对应阶段 0，包含简体中文桌面框架和本地存储基础。书架、阅读器、生词本和 AI 设置为占位页面。软件设置页可查看实际数据库版本和应用数据目录。
+当前版本 `0.2.0` 对应阶段 1。可以从 Windows 文件选择窗口或通过拖拽批量导入 PDF。书架支持查找、排序、改名和删除，阅读器支持原始页面阅读、目录、缩略图、全文搜索、文字选择、书签和恢复阅读位置。
+
+阶段 1 可以直接打开未翻译的 PDF，全文处理准入安排在阶段 4。扫描页可查看页面，文字搜索需要 PDF 文本层。密码保护的 PDF 会提示用户先解密。生词本和 AI 设置为后续阶段入口。
 
 ## Windows 开发
 
-本项目以 Windows x64 为阶段 0 构建和验证目标。开发需要 [Node.js 24 LTS](https://nodejs.org/en/download/archive/v24.22.3)、pnpm 11.25.0、[Rustup](https://rustup.rs/)、Visual Studio C++ Build Tools（x64 MSVC 和 Windows SDK）以及 WebView2 Runtime。详见 [Tauri 官方前置要求](https://v2.tauri.app/start/prerequisites/)。`rust-toolchain.toml` 固定 Rust 版本和所需组件。
+本项目以 Windows x64 为构建和验证目标。开发需要 [Node.js 24 LTS](https://nodejs.org/en/download/archive/v24.22.3)、pnpm 11.25.0、[Rustup](https://rustup.rs/)、Visual Studio C++ Build Tools（x64 MSVC 和 Windows SDK）以及 WebView2 Runtime。详见 [Tauri 官方前置要求](https://v2.tauri.app/start/prerequisites/)。`rust-toolchain.toml` 固定 Rust 版本和所需组件。
 
 ```powershell
 npm install --global pnpm@11.25.0  # 已有固定版本可省略
@@ -42,5 +44,17 @@ Windows 测试构建输出到 `src-tauri/target/release/`，NSIS 安装程序在
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
 pnpm desktop:dev
 ```
+
+真实 Windows PDF 验收会自行启动和关闭发布版窗口。运行前关闭同一书架正在使用的测试窗口。Python 仅用于生成本项目的测试夹具。
+
+```powershell
+python -m pip install --target .tmp/pdf-test-tools -r tests/fixtures/requirements.txt
+$env:PYTHONPATH = (Resolve-Path .tmp/pdf-test-tools).Path
+python tests/fixtures/generate.py .tmp/pdf-fixtures
+pnpm desktop:build
+pnpm test:windows
+```
+
+阅读器支持 Ctrl+F 搜索、Ctrl+D 添加书签、Ctrl 滚轮缩放、方向键翻页和 F11 专注模式。选中文本后可使用 Ctrl+C 复制。
 
 项目文档见 [产品需求](docs/REQUIREMENTS.md)、[技术架构](docs/ARCHITECTURE.md)、[开发路线](docs/ROADMAP.md)和[验收记录](docs/PROGRESS.md)。项目采用 [MIT 许可证](LICENSE)。

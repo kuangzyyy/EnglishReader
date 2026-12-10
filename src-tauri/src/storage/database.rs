@@ -4,7 +4,10 @@ use rusqlite::{Connection, TransactionBehavior};
 
 use crate::error::AppError;
 
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_app_metadata.sql")];
+pub const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_app_metadata.sql"),
+    include_str!("../../migrations/0002_library.sql"),
+];
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
     let mut connection = Connection::open(path)?;
@@ -53,7 +56,7 @@ mod tests {
         drop(connection);
 
         let connection = open(&path).unwrap();
-        assert_eq!(version(&connection).unwrap(), 1);
+        assert_eq!(version(&connection).unwrap(), 2);
         let value: String = connection
             .query_row(
                 "SELECT value FROM app_metadata WHERE key = ?1",
@@ -67,7 +70,7 @@ mod tests {
     #[test]
     fn upgrades_existing_versions_and_rolls_back_a_failed_batch() {
         let mut connection = Connection::open_in_memory().unwrap();
-        migrate(&mut connection, MIGRATIONS).unwrap();
+        migrate(&mut connection, &MIGRATIONS[..1]).unwrap();
 
         let second = "CREATE TABLE example (id INTEGER PRIMARY KEY);";
         assert!(migrate(&mut connection, &[MIGRATIONS[0], second, "invalid sql"]).is_err());
@@ -88,14 +91,45 @@ mod tests {
     #[test]
     fn rejects_newer_schemas_without_resetting_version() {
         let mut connection = Connection::open_in_memory().unwrap();
-        connection.pragma_update(None, "user_version", 2).unwrap();
+        connection.pragma_update(None, "user_version", 3).unwrap();
         assert!(matches!(
             migrate(&mut connection, MIGRATIONS),
             Err(AppError::DatabaseTooNew {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             })
         ));
-        assert_eq!(version(&connection).unwrap(), 2);
+        assert_eq!(version(&connection).unwrap(), 3);
+    }
+
+    #[test]
+    fn installs_library_over_stage_zero_without_discarding_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("upgrade.sqlite3");
+        let mut db = Connection::open(&path).unwrap();
+        migrate(&mut db, &MIGRATIONS[..1]).unwrap();
+        db.execute(
+            "INSERT INTO app_metadata VALUES ('legacy_probe', 'kept')",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let db = open(&path).unwrap();
+        assert_eq!(version(&db).unwrap(), 2);
+        assert_eq!(
+            db.query_row(
+                "SELECT value FROM app_metadata WHERE key='legacy_probe'",
+                [],
+                |row| row.get::<_, String>(0)
+            )
+            .unwrap(),
+            "kept"
+        );
+        assert_eq!(
+            db.query_row("SELECT COUNT(*) FROM documents", [], |row| row
+                .get::<_, u32>(0))
+                .unwrap(),
+            0
+        );
     }
 }

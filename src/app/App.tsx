@@ -1,13 +1,28 @@
 import { BookOpen } from "lucide-react";
-import { useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useSyncExternalStore } from "react";
+import { EmptyState } from "../components/EmptyState";
 import { LibraryPage } from "../features/library/LibraryPage";
-import { ReaderPage } from "../features/reader/ReaderPage";
+import { useLibrary } from "../features/library/useLibrary";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { VocabularyPage } from "../features/vocabulary/VocabularyPage";
-import { pageFromHash, pageIds, pages } from "./navigation";
+import { pageFromHash, pageIds, pages, readerIdFromHash } from "./navigation";
+
+const DocumentReader = lazy(() =>
+  import("../features/reader/ReaderPage").then((module) => ({
+    default: module.DocumentReader,
+  })),
+);
+function ReaderPage() {
+  return (
+    <EmptyState
+      icon={BookOpen}
+      title="请选择要阅读的文档"
+      detail="从本地书架打开 PDF。"
+    />
+  );
+}
 
 const views = {
-  library: LibraryPage,
   reader: ReaderPage,
   vocabulary: VocabularyPage,
   settings: SettingsPage,
@@ -19,10 +34,28 @@ function subscribe(onChange: () => void) {
 }
 
 export function App() {
-  const page = useSyncExternalStore(subscribe, () =>
-    pageFromHash(window.location.hash),
-  );
-  const View = views[page];
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  const page = pageFromHash(hash);
+  const readerId = readerIdFromHash(hash);
+  const library = useLibrary();
+  const { refresh } = library;
+  useEffect(() => {
+    if (page === "library") void refresh();
+  }, [page, refresh]);
+
+  if (readerId !== null)
+    return (
+      <Suspense
+        fallback={
+          <p className="reader-opening" role="status">
+            正在打开文档…
+          </p>
+        }
+      >
+        <DocumentReader key={readerId} id={readerId} />
+      </Suspense>
+    );
+  const View = page === "library" ? null : views[page];
 
   return (
     <div className="app-shell">
@@ -54,7 +87,7 @@ export function App() {
         <header className="mb-7 border-b border-line pb-6">
           <h1 id="page-title">{pages[page].label}</h1>
         </header>
-        <View />
+        {View ? <View /> : <LibraryPage state={library} />}
       </main>
     </div>
   );

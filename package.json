@@ -1,6 +1,6 @@
 {
   "name": "englishreader",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -19,7 +19,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:desktop": "playwright test --config playwright.desktop.config.ts"
+    "test:desktop": "playwright test --config playwright.desktop.config.ts",
+    "test:windows": "playwright test --config playwright.windows.config.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",
@@ -44,6 +45,7 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vite": "8.4.2",
+    "vite-plugin-static-copy": "4.1.1",
     "vitest": "5.1.2"
   }
 }

@@ -14,6 +14,278 @@
   --radius-panel: 1.125rem;
 }
 
+@layer components {
+  .field {
+    @apply h-9 min-w-0 rounded-lg border border-line bg-panel px-2.5 text-sm text-ink;
+  }
+  .icon-button {
+    @apply inline-grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted hover:bg-accent-soft hover:text-accent;
+  }
+  .icon-button[aria-pressed="true"] {
+    @apply bg-accent-soft text-accent;
+  }
+  .button {
+    @apply inline-flex shrink-0 items-center justify-center gap-2 text-sm;
+  }
+  .button.button-primary {
+    @apply border-accent bg-accent text-white hover:bg-[#1b4534];
+  }
+  .button.button-danger {
+    @apply border-error bg-error text-white hover:bg-[#78262a];
+  }
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    @apply cursor-default opacity-50;
+  }
+  .library-tools {
+    @apply mb-6 flex flex-wrap items-center gap-2.5;
+  }
+  .library-search {
+    @apply flex min-h-10 w-full items-center gap-2 rounded-lg border border-line bg-panel px-3 text-muted sm:w-64;
+  }
+  .library-search input {
+    @apply h-9 w-full border-none bg-transparent text-sm text-ink;
+  }
+  .library-search input:focus {
+    outline: none;
+  }
+  .library-search:focus-within {
+    @apply outline-2 outline-accent;
+  }
+  .segmented {
+    @apply flex rounded-lg border border-line bg-panel p-0.5;
+  }
+  .library-feedback {
+    @apply mb-3 rounded-lg bg-accent-soft px-3 py-2 text-sm text-ink;
+  }
+  .library-errors {
+    @apply mb-4 list-disc pl-5 text-sm text-error;
+  }
+  .books {
+    @apply grid gap-4;
+  }
+  .books-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  }
+  .books-list .book-card {
+    @apply flex items-center gap-4;
+  }
+  .book-card {
+    @apply overflow-hidden;
+  }
+  .book-open {
+    @apply block min-w-0;
+  }
+  .books-list .book-open {
+    @apply flex flex-1 items-center gap-3 px-3 py-2;
+  }
+  .book-open:hover h2 {
+    @apply text-accent underline;
+  }
+  .pdf-thumbnail {
+    @apply grid place-items-center overflow-hidden rounded-lg bg-accent-soft text-accent;
+    contain: layout paint;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .pdf-thumbnail img {
+    @apply block h-full min-h-0 w-full min-w-0 object-contain;
+  }
+  .books-grid .pdf-thumbnail {
+    @apply h-44 rounded-none;
+    background: linear-gradient(140deg, #d8e6db, #ebeee4);
+  }
+  .books-grid .pdf-thumbnail img {
+    @apply px-3 py-3;
+  }
+  .books-list .pdf-thumbnail {
+    @apply h-20 w-14 shrink-0;
+  }
+  .book-details {
+    @apply grid min-w-0 gap-1 px-4 py-3 text-xs text-muted;
+  }
+  .books-list .book-details {
+    @apply w-full px-0;
+  }
+  .book-details h2 {
+    @apply truncate text-base text-ink;
+  }
+  .book-author {
+    @apply truncate;
+  }
+  .book-details progress {
+    @apply mt-1 h-1 w-full appearance-none accent-accent;
+  }
+  .book-details progress::-webkit-progress-bar {
+    @apply rounded bg-accent-soft;
+  }
+  .book-details progress::-webkit-progress-value {
+    @apply rounded bg-accent;
+  }
+  .book-footer {
+    @apply flex items-end justify-between gap-1 border-t border-line px-4 py-2;
+  }
+  .books-list .book-footer {
+    @apply border-t-0;
+  }
+  .book-footer dl {
+    @apply grid gap-1 text-[0.7rem] text-muted;
+  }
+  .book-footer dl div {
+    @apply flex flex-wrap gap-x-2;
+  }
+  .book-footer dd {
+    @apply text-ink;
+  }
+  .app-dialog {
+    @apply m-auto w-[min(26rem,90vw)] rounded-panel border border-line bg-panel p-6 text-ink shadow-xl;
+  }
+  .app-dialog::backdrop {
+    background: #16251d70;
+  }
+
+  .reader-shell {
+    @apply flex h-dvh flex-col overflow-hidden bg-panel;
+  }
+  .reader-opening {
+    @apply grid min-h-screen content-start justify-items-start gap-4 p-6;
+  }
+  .reader-titlebar {
+    @apply flex min-h-10 shrink-0 items-center gap-4 border-b border-line px-4;
+  }
+  .reader-titlebar h1 {
+    @apply min-w-0 truncate text-sm font-semibold;
+  }
+  .reader-toast,
+  .scan-notice {
+    @apply shrink-0 text-xs text-muted;
+  }
+  .scan-notice {
+    @apply rounded bg-[#f4eed7] px-2 py-1 text-[#6e5116];
+  }
+  .reader-toolbar {
+    @apply z-10 flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line px-3 py-1.5;
+  }
+  .reader-toolbar .field {
+    @apply h-8;
+  }
+  .reader-back {
+    @apply mr-1 inline-flex h-9 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-accent hover:bg-accent-soft;
+  }
+  .reader-tool-group {
+    @apply flex items-center gap-0.5 border-l border-line pl-1;
+  }
+  .reader-extra {
+    @apply ml-auto;
+  }
+  .page-input {
+    @apply w-13 text-center;
+  }
+  .page-count {
+    @apply whitespace-nowrap px-1 text-xs text-muted;
+  }
+  .zoom-field {
+    @apply flex items-center gap-0.5 text-xs text-muted;
+  }
+  .zoom-field input {
+    @apply w-13 text-center;
+  }
+  .page-input::-webkit-inner-spin-button,
+  .zoom-field input::-webkit-inner-spin-button {
+    appearance: none;
+  }
+  .reader-workspace {
+    @apply flex min-h-0 flex-1;
+  }
+  .reader-sidebar,
+  .reader-assistant {
+    @apply flex min-h-0 w-52 shrink-0 flex-col border-r border-line bg-panel;
+  }
+  .reader-tabs {
+    @apply flex justify-around gap-0.5 border-b border-line p-1.5;
+  }
+  .reader-tabs button {
+    @apply cursor-pointer rounded-md px-2 py-2 text-xs text-muted hover:bg-paper;
+  }
+  .reader-tabs button[aria-pressed="true"] {
+    @apply bg-accent-soft font-semibold text-accent;
+  }
+  .reader-side-content {
+    @apply min-h-0 flex-1 overflow-auto p-2;
+  }
+  .side-empty {
+    @apply p-3 text-sm text-muted;
+  }
+  .side-item {
+    @apply block w-full rounded-md px-2 py-2 text-left text-sm text-ink;
+  }
+  button.side-item {
+    @apply cursor-pointer hover:bg-accent-soft;
+  }
+  .outline-items .outline-items {
+    @apply ml-2 border-l border-line pl-1;
+  }
+  .side-thumbnails {
+    @apply grid grid-cols-2 content-start gap-1.5;
+  }
+  .page-tile {
+    @apply grid cursor-pointer gap-1 rounded-lg p-1 text-xs text-muted hover:bg-paper;
+  }
+  .page-tile[aria-current="page"] {
+    @apply bg-accent-soft font-semibold text-accent;
+  }
+  .page-tile .pdf-thumbnail {
+    @apply h-21;
+  }
+  .bookmark-row {
+    @apply flex items-center;
+  }
+  .side-add {
+    @apply mb-2 w-full;
+  }
+  .reader-search {
+    @apply grid gap-2;
+  }
+  .reader-search .button {
+    @apply min-h-8 px-2;
+  }
+  .search-navigation {
+    @apply flex justify-between gap-2;
+  }
+  .match-count {
+    @apply text-sm text-muted;
+  }
+  .reader-canvas {
+    @apply relative min-w-0 flex-1 overflow-hidden bg-[#e7eae4];
+  }
+  .reader-assistant {
+    @apply w-56 border-r-0 border-l p-3;
+  }
+  .reader-assistant div {
+    @apply mb-2 flex items-center justify-between;
+  }
+  .reader-assistant p {
+    @apply text-sm text-muted;
+  }
+  .reader-overlay {
+    @apply pointer-events-none absolute top-5 left-1/2 w-max max-w-[85%] -translate-x-1/2 rounded-lg bg-panel px-4 py-3 text-sm shadow;
+  }
+}
+
+.pdf-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.reader-canvas .pdfViewer {
+  padding: 12px 0;
+}
+.reader-canvas .pdfViewer .page {
+  box-shadow: 0 1px 4px #192b2380;
+}
+
 @layer base {
   body {
     @apply m-0 bg-paper font-sans text-ink antialiased;

@@ -11,8 +11,15 @@ export type Page = keyof typeof pages;
 export const pageIds = Object.keys(pages) as Page[];
 
 export function pageFromHash(hash: string): Page {
+  if (readerIdFromHash(hash) !== null) return "reader";
   const page = hash.slice(1);
   return hash.startsWith("#") && Object.hasOwn(pages, page)
     ? (page as Page)
     : "library";
+}
+
+export function readerIdFromHash(hash: string): number | null {
+  const match = /^#reader\/(\d+)$/.exec(hash);
+  const id = Number(match?.[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }

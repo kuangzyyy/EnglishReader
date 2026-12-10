@@ -13,6 +13,16 @@ pub enum AppError {
     Database(#[from] rusqlite::Error),
     #[error("database version {found} is newer than supported version {supported}")]
     DatabaseTooNew { found: u32, supported: u32 },
+    #[error("application data is in use")]
+    StorageInUse,
+    #[error("document I/O failed: {0}")]
+    File(#[from] std::io::Error),
+    #[error("PDF header missing or path is not a PDF file")]
+    InvalidPdf,
+    #[error("document or pending import does not exist")]
+    MissingDocument,
+    #[error("invalid document data")]
+    InvalidDocument,
     #[error("storage worker failed")]
     Internal,
 }
@@ -29,6 +39,12 @@ impl From<AppError> for CommandError {
             AppError::Storage { .. } => "storage_unavailable",
             AppError::Database(_) => "database_unavailable",
             AppError::DatabaseTooNew { .. } => "database_too_new",
+            AppError::StorageInUse => "storage_in_use",
+            AppError::File(file) if file.kind() == std::io::ErrorKind::StorageFull => "disk_full",
+            AppError::File(_) => "file_unavailable",
+            AppError::InvalidPdf => "invalid_pdf",
+            AppError::MissingDocument => "missing_document",
+            AppError::InvalidDocument => "invalid_document",
             AppError::Internal => "internal",
         };
         Self { code }
