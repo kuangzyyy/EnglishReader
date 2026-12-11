@@ -20,6 +20,7 @@ import { placeDefinition } from "./placement";
 import { dictionaryApi } from "./service";
 import type { Lookup } from "./service";
 import { useSpeech } from "./speech";
+import { translationApi } from "../translation/api";
 
 type Hit = NonNullable<Awaited<ReturnType<ReturnType<typeof usePageHit>>>>;
 type Picked = Hit & {
@@ -48,6 +49,7 @@ export function DictionaryLayer({
   viewer,
   scroll,
   clickEnabled,
+  contextEnabled,
   manual,
   onManualClose,
 }: {
@@ -56,6 +58,7 @@ export function DictionaryLayer({
   viewer: RefObject<Viewer | null>;
   scroll: RefObject<HTMLDivElement | null>;
   clickEnabled: boolean;
+  contextEnabled: boolean;
   manual: boolean;
   onManualClose: () => void;
 }) {
@@ -64,6 +67,7 @@ export function DictionaryLayer({
   const serial = useRef(0);
   const [picked, setPicked] = useState<Picked>();
   const [request, setRequest] = useState<Request>();
+  const [context, setContext] = useState<{ id: string; meaning: string }>();
   const [input, setInput] = useState("");
   const speech = useSpeech();
   const stop = speech.stop;
@@ -132,6 +136,20 @@ export function DictionaryLayer({
     [findHit, lookup, scroll],
   );
   useTextGestures(scroll, clickEnabled, inspect, dismiss);
+  const occurrence = picked?.word.id;
+  useEffect(() => {
+    if (!contextEnabled || !occurrence) return;
+    let current = true;
+    void translationApi.cached(id, occurrence, "word").then(
+      (meaning) => {
+        if (current && meaning) setContext({ id: occurrence, meaning });
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, occurrence, contextEnabled]);
   useEffect(
     () => () => {
       serial.current++;
@@ -275,6 +293,16 @@ export function DictionaryLayer({
             </button>
           </form>
         )}
+        {!manual && occurrence && context?.id === occurrence && (
+          <section
+            className="definition-context rounded-md border border-line bg-surface p-3"
+            aria-label="AI 当前语境释义"
+          >
+            <h3 className="mb-1 text-sm text-accent">AI 当前语境释义</h3>
+            <p>{context.meaning}</p>
+          </section>
+        )}
+        <h3 className="mt-3 text-sm text-muted">本地英汉词典</h3>
         <DefinitionContents
           {...(request?.result ? { result: request.result } : {})}
           pending={request?.pending ?? false}

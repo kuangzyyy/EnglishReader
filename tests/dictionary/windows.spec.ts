@@ -306,6 +306,7 @@ test("offline dictionary in a real Windows PDF reader with actual WASAPI playbac
     metrics.dense = large;
     const open = async (id: number) => {
       await app.locator('a[href="#reader/' + id + '"]').click();
+      await app.getByRole("link", { name: "预览原始 PDF" }).click();
       await expect(
         app.locator('.pdfViewer canvas[role="presentation"]').first(),
       ).toBeVisible();

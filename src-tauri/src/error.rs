@@ -29,6 +29,8 @@ pub enum AppError {
     Dictionary(String),
     #[error("pronunciation resource failed: {0}")]
     Pronunciation(String),
+    #[error("AI operation: {0}")]
+    Ai(&'static str),
     #[error("storage worker failed")]
     Internal,
 }
@@ -54,6 +56,7 @@ impl From<AppError> for CommandError {
             AppError::InvalidWord => "invalid_word",
             AppError::Dictionary(_) => "dictionary_unavailable",
             AppError::Pronunciation(_) => "pronunciation_unavailable",
+            AppError::Ai(code) => code,
             AppError::Internal => "internal",
         };
         Self { code }

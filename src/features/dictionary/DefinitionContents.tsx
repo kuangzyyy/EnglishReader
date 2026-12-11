@@ -151,14 +151,12 @@ export function DefinitionContents({
   pending,
   speech,
   onSuggestion,
-  contextMeaning,
 }: {
   result?: Lookup;
   error: string;
   pending: boolean;
   speech: ReturnType<typeof useSpeech>;
   onSuggestion: (suggestion: string) => void;
-  contextMeaning?: string;
 }) {
   if (pending) return <p role="status">正在查词…</p>;
   if (error) return <p role="alert">{error}</p>;
@@ -219,11 +217,6 @@ export function DefinitionContents({
           speech={speech}
         />
       ))}
-      {contextMeaning && (
-        <section aria-label="当前语境释义">
-          <p>{contextMeaning}</p>
-        </section>
-      )}
       <footer className="definition-source">
         第三方资源授权随安装包提供。
       </footer>

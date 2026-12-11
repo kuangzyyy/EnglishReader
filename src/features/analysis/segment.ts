@@ -1,4 +1,4 @@
-import { slicedMappings } from "./geometry";
+import { logicalBox, slicedMappings } from "./geometry";
 import type {
   Mapping,
   Paragraph,
@@ -222,7 +222,7 @@ export function normalizeParagraph(
       if (!item) continue;
       const previous =
         previousIndex === undefined ? undefined : page?.items[previousIndex];
-      const gap = previous ? item.box[0] - previous.box[2] : 0;
+      const gap = previous ? logicalBox(item)[0] - logicalBox(previous)[2] : 0;
       const letterBoundary =
         /[\p{L}\p{N}.!?,;:)\]]$/u.test(text) &&
         /^[\p{L}\p{N}([]/u.test(item.text);

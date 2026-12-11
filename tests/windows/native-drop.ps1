@@ -30,7 +30,8 @@ public static class ReaderDropTest {
         var start = new Point(targetRect.Left + 28, targetRect.Top + 45);
         var finish = new Point((targetRect.Left + targetRect.Right) / 2, (targetRect.Top + targetRect.Bottom) / 2);
         DragDropEffects effect = DragDropEffects.None;
-        bool targetHit = false;
+        int dropPoint = 0;
+        string phase = "source window not shown";
         SetWindowPos(target, new IntPtr(-1), 0, 0, 0, 0, 0x43);
         SetForegroundWindow(target);
         try {
@@ -38,7 +39,19 @@ public static class ReaderDropTest {
             FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
             TopMost = true, ShowInTaskbar = false, Location = start, ClientSize = new Size(55, 30)
         }) {
-            source.MouseDown += (sender, args) => {
+            source.QueryContinueDrag += (sender, args) => {
+                int point = Volatile.Read(ref dropPoint);
+                args.Action = args.EscapePressed || point < 0 ? DragAction.Cancel :
+                    point > 0 ? DragAction.Drop : DragAction.Continue;
+            };
+            using (var timer = new System.Windows.Forms.Timer { Interval = 250 }) {
+            timer.Tick += (sender, args) => {
+                timer.Stop();
+                phase = "preparing pointer";
+                SetWindowPos(source.Handle, new IntPtr(-1), 0, 0, 0, 0, 0x43);
+                SetForegroundWindow(source.Handle);
+                if (!SetCursorPos(start.X + 12, start.Y + 12)) { source.Close(); return; }
+                mouse_event(2, 0, 0, 0, UIntPtr.Zero);
                 var data = new DataObject();
                 var files = new StringCollection();
                 files.Add(path);
@@ -49,18 +62,15 @@ public static class ReaderDropTest {
                     Thread.Sleep(150);
                     SetCursorPos(finish.X, finish.Y);
                     Thread.Sleep(350);
-                    targetHit = GetAncestor(WindowFromPoint(new HitPoint { X = finish.X, Y = finish.Y }), 2) == target;
+                    bool targetHit = GetAncestor(WindowFromPoint(new HitPoint { X = finish.X, Y = finish.Y }), 2) == target;
+                    Volatile.Write(ref dropPoint, targetHit ? 1 : -1);
                     mouse_event(4, 0, 0, 0, UIntPtr.Zero);
                 });
+                phase = "native OLE drag";
                 effect = source.DoDragDrop(data, DragDropEffects.Copy);
+                phase = "native OLE drag returned " + effect;
                 source.Close();
             };
-            using (var timer = new System.Windows.Forms.Timer { Interval = 250 }) {
-                timer.Tick += (sender, args) => {
-                    timer.Stop();
-                    SetCursorPos(start.X + 12, start.Y + 12);
-                    mouse_event(2, 0, 0, 0, UIntPtr.Zero);
-                };
                 source.Shown += (sender, args) => timer.Start();
                 Application.Run(source);
             }
@@ -68,7 +78,7 @@ public static class ReaderDropTest {
         } finally {
             SetWindowPos(target, new IntPtr(-2), 0, 0, 0, 0, 0x43);
         }
-        if (!targetHit) throw new InvalidOperationException("The dragged file did not reach the EnglishReader window");
+        if (Volatile.Read(ref dropPoint) != 1) throw new InvalidOperationException("The dragged file did not reach the EnglishReader window: " + phase);
         return effect.ToString();
     }
 }

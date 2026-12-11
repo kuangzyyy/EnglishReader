@@ -2,6 +2,7 @@ import { Database } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getStorageStatus, toAppError } from "../../shared/ipc";
 import type { AppError, StorageStatus } from "../../shared/ipc";
+import { AiSettings } from "./AiSettings";
 
 type State =
   | { kind: "loading" }
@@ -75,10 +76,7 @@ export function SettingsPage() {
           </div>
         )}
       </section>
-      <section aria-labelledby="service-title" className="panel p-6">
-        <h2 id="service-title">AI 服务</h2>
-        <p className="mt-2 text-muted">接口配置将在后续阶段开放。</p>
-      </section>
+      <AiSettings />
     </div>
   );
 }

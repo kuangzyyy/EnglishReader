@@ -1,4 +1,4 @@
-import { TextLayer } from "pdfjs-dist";
+import { OPS, TextLayer } from "pdfjs-dist";
 import type { PDFPageProxy } from "pdfjs-dist";
 import { screenToPdf } from "../reader/coordinates";
 import { union } from "./geometry";
@@ -32,6 +32,21 @@ export async function extractPage(page: PDFPageProxy): Promise<RawPage> {
     const range = document.createRange();
     const elements = textLayer.textDivs;
     const notes = new Set<string>();
+    try {
+      const operators = await page.getOperatorList();
+      const images = new Set([
+        OPS.paintImageMaskXObject,
+        OPS.paintImageMaskXObjectGroup,
+        OPS.paintImageXObject,
+        OPS.paintInlineImageXObject,
+        OPS.paintInlineImageXObjectGroup,
+        OPS.paintImageXObjectRepeat,
+      ]);
+      if (operators.fnArray.some((operation) => images.has(operation)))
+        notes.add("page-images");
+    } catch {
+      notes.add("graphics-uninspected");
+    }
     const items: RawItem[] = [];
     let measuredCount = 0;
     for (const entry of content.items) {

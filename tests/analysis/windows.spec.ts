@@ -228,9 +228,11 @@ async function dpi(pid: number) {
 
 async function openDebug(page: Page, id: number) {
   await page.locator(`a[href="#reader/${id}"]`).click();
+  await page.getByRole("link", { name: "预览原始 PDF" }).click();
   await expect(page.locator(".pdfViewer .page canvas").first()).toBeVisible();
   await page.keyboard.press("Control+Alt+i");
   await expect(page.getByRole("heading", { name: "解析调试" })).toBeVisible();
+  await expect(page.locator(".analysis-overlay span").first()).toBeVisible();
 }
 
 async function position(
@@ -793,7 +795,7 @@ test("local analysis, reference audit, geometry, DPI, and persistent batch recov
         }
       })
       .toBe(true);
-    expect(JSON.parse(await readFile(exported, "utf8")).parserVersion).toBe(1);
+    expect(JSON.parse(await readFile(exported, "utf8")).parserVersion).toBe(2);
 
     await page.getByRole("link", { name: "返回书架" }).click();
     await clean(page, db, files);

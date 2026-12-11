@@ -92,7 +92,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("应用数据");
         let paths = AppPaths::new(root.clone());
-        assert_eq!(Storage::new(paths).status().unwrap().schema_version, 3);
+        assert_eq!(Storage::new(paths).status().unwrap().schema_version, 4);
         for name in [
             "documents",
             "database",
@@ -113,7 +113,7 @@ mod tests {
                 .status()
                 .unwrap()
                 .schema_version,
-            3
+            4
         );
     }
 
@@ -125,6 +125,6 @@ mod tests {
         let storage = Storage::new(AppPaths::new(root.clone()));
         assert!(matches!(storage.status(), Err(AppError::Storage { .. })));
         std::fs::remove_file(root).unwrap();
-        assert_eq!(storage.status().unwrap().schema_version, 3);
+        assert_eq!(storage.status().unwrap().schema_version, 4);
     }
 }

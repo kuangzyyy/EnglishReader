@@ -1,10 +1,10 @@
 # EnglishReader
 
-EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。它保留 PDF 原始版式，支持本地查词。AI 语境释义、全文翻译和阅读辅助将在后续阶段开发。
+EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应用保留原始 PDF 版式，支持本地英汉词典、英美离线发音、AI 全文翻译与单词语境释义。
 
-当前版本 `0.4.0` 对应阶段 3。安装包随附本地英汉词典与英美离线合成语音。书架显示本地文本索引进度。索引准备好后可单击 PDF 单词查词，或通过阅读器工具栏的「查词典」输入英文单词。按 Esc 或点击空白可关闭词条。
+当前版本 `0.5.0` 对应阶段 4。在「软件设置 → AI 服务」保存 OpenAI 兼容 Base URL、API 密钥和模型名称，再测试连接。本机模型可在高级参数允许回环 HTTP 并留空密钥。密钥由 Windows 凭据管理器保存。 [接口、费用、协议和隐私说明](docs/AI.md)
 
-当前可直接打开未翻译的 PDF，全文处理准入安排在阶段 4。扫描页可查看原始页面，也可通过「查词典」主动输入。点击查词和文字搜索依赖 PDF 文本层。密码保护的 PDF 会提示用户先解密。生词本和 AI 设置为后续阶段入口。
+导入后，书架显示文本解析和翻译任务的进度。点击书卡进入任务，查看预计用量、确认发送范围并开始翻译。全部目标完成后可进入正式阅读，单击单词同时查看已缓存的语境释义与本地词典。也可先「预览原始 PDF」。无文本层的扫描页支持原文预览；密码保护的 PDF 需先解密。双击查句和中英对照属于阶段 5。
 
 ## Windows 开发
 
@@ -86,3 +86,24 @@ pnpm test:dictionary
 ```
 
 可设置 `$env:ENGLISHREADER_TEST_EXE` 指向实际安装目录的 exe。测试从 Windows 的默认播放设备抓取短时 WASAPI 回环数据，验证两个口音发音。项目文档见 [产品需求](docs/REQUIREMENTS.md)、[技术架构](docs/ARCHITECTURE.md)、[开发路线](docs/ROADMAP.md)和[验收记录](docs/PROGRESS.md)。应用代码采用 [MIT 许可证](LICENSE)。
+
+阶段 4 的 Windows 流程需要关闭正在使用同一书架的其他窗口。先生成测试 PDF 并构建发布版，然后依次运行 Mock 故障测试和密集文档基准。测试会通过原生文件选择器导入夹具，运行后清理夹具和临时凭据。
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path '.tmp/pdf-test-tools').Path
+python tests/fixtures/translation.py
+pnpm desktop:build
+pnpm exec playwright test --config playwright.translation.config.ts tests/translation/windows.spec.ts
+pnpm exec playwright test --config playwright.translation.config.ts tests/translation/benchmark.spec.ts
+```
+
+真实 DPI 回归需要依次将 Windows 显示缩放设为 100% 和 150%，对应将 `ENGLISHREADER_EXPECT_WINDOW_DPI` 设为 `96` 和 `144`，每次运行下方 DPI 用例。它会重新解析同一份文件并比较结构摘要。真实模型用例使用本机回环地址和已下载模型，另行运行。
+
+```powershell
+pnpm exec playwright test --config playwright.translation.config.ts tests/translation/dpi.spec.ts
+$env:ENGLISHREADER_LOCAL_AI_URL = 'http://127.0.0.1:11434/v1'
+$env:ENGLISHREADER_LOCAL_AI_MODEL = 'qwen3:8b'
+pnpm exec playwright test --config playwright.translation.config.ts tests/translation/real.spec.ts
+```
+
+真实模型测试可通过 `ENGLISHREADER_LOCAL_AI_DENSE_FILE` 加入获准处理的密集英文 PDF 或节选。若服务支持 `prefixItems`，可在应用中开启 JSON Schema 严格输出，降低模型遗漏编号和字段的概率。先用一份短文确认模型和接口兼容性。 [协议与验收说明](docs/AI.md)

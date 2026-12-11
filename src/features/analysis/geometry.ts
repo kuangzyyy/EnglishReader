@@ -4,10 +4,27 @@ import type {
   Line,
   Mapping,
   Paragraph,
+  RawItem,
   RawPage,
   Region,
   TextRange,
 } from "./types";
+
+/** PDF.js text matrix and font metrics, independent of measured display glyphs. */
+export function logicalBox(item: RawItem): Box {
+  const [a, b, c, d, x, y] = item.matrix;
+  const axis = Math.hypot(a, b) || 1;
+  const height = Math.hypot(c, d) || Math.abs(item.height) || 1;
+  const advance = Math.abs(item.width);
+  const dx = advance * (a / axis || (b === 0 ? 1 : 0));
+  const dy = (advance * b) / axis;
+  return [
+    Math.min(x, x + dx),
+    Math.min(y, y + dy) - height * 0.23,
+    Math.max(x, x + dx),
+    Math.max(y, y + dy) + height * 0.81,
+  ];
+}
 
 export function union(a: Box, b: Box): Box {
   return [

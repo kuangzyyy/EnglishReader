@@ -39,7 +39,13 @@ function saveProgress(id: number, progress: Progress) {
   return queued;
 }
 
-export function DocumentReader({ id }: { id: number }) {
+export function DocumentReader({
+  id,
+  formal,
+}: {
+  id: number;
+  formal: boolean;
+}) {
   const [record, setRecord] = useState<ReadingDocument>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -61,7 +67,7 @@ export function DocumentReader({ id }: { id: number }) {
   }, [id]);
 
   return record ? (
-    <DocumentSession record={record} />
+    <DocumentSession record={record} formal={formal} />
   ) : (
     <main className="reader-opening">
       <a className="button" href="#library">
@@ -72,7 +78,13 @@ export function DocumentReader({ id }: { id: number }) {
   );
 }
 
-function DocumentSession({ record }: { record: ReadingDocument }) {
+function DocumentSession({
+  record,
+  formal,
+}: {
+  record: ReadingDocument;
+  formal: boolean;
+}) {
   const { document, progress: initial } = record;
   const id = document.id;
   const container = useRef<HTMLDivElement>(null);
@@ -320,6 +332,11 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
     <main className="reader-shell" aria-label="PDF 阅读器">
       <div className="reader-titlebar">
         <h1 title={document.title}>{document.title}</h1>
+        {!formal && (
+          <a className="scan-notice" href={`#translation/${id}`}>
+            原文预览 · 查看翻译任务
+          </a>
+        )}
         {scanPage === page && (
           <p className="scan-notice">
             本页无文本层，扫描内容暂不支持查词和翻译。
@@ -437,6 +454,7 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
               viewer={viewer}
               scroll={container}
               clickEnabled={!debug}
+              contextEnabled={formal}
               manual={dictionary}
               onManualClose={closeDictionary}
             />

@@ -63,7 +63,7 @@ async function start() {
       { timeout: 20_000 },
     )
     .toBe(true);
-  const browser = await chromium.connectOverCDP(endpoint);
+  const browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
   const context = browser.contexts()[0]!;
   const page = context.pages()[0] ?? (await context.waitForEvent("page"));
   await expect(
@@ -261,6 +261,41 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
       originals.slice(0, 5).map((name) => join(input, name)),
     );
 
+    await page.bringToFront();
+    await powershell(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-Sta",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        resolve("tests/windows/native-drop.ps1"),
+        "-AppProcessId",
+        String(app.child.pid),
+        "-DocumentPath",
+        join(input, originals[1]!),
+      ],
+      { timeout: 15_000, windowsHide: true },
+    ).catch(
+      (
+        error: Error & { killed?: boolean; stdout?: string; stderr?: string },
+      ) => {
+        throw new Error(
+          [
+            error.message,
+            error.killed && "The Windows OLE drag helper timed out",
+            error.stdout,
+            error.stderr,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          { cause: error },
+        );
+      },
+    );
+    await expect(book(page, titles[1]!)).toBeVisible();
+
     const largePath = join(input, originals[4]!);
     const largeImport = performance.now();
     await chooseFiles(app, [largePath]);
@@ -268,6 +303,7 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     const importMs = performance.now() - largeImport;
     const firstPage = performance.now();
     await book(page, titles[4]!).click();
+    await page.getByRole("link", { name: "预览原始 PDF" }).click();
     await expect(
       page.locator('.page[data-page-number="1"] canvas').first(),
     ).toBeVisible({ timeout: 30_000 });
@@ -338,22 +374,6 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/此 PDF 需要密码/)).toBeVisible();
     await expect(page.locator(".library-errors li")).toHaveCount(3);
-    await powershell(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-Sta",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        resolve("tests/windows/native-drop.ps1"),
-        "-AppProcessId",
-        String(app.child.pid),
-        "-DocumentPath",
-        join(input, originals[1]!),
-      ],
-      { timeout: 15_000 },
-    );
     for (const title of titles) await expect(book(page, title)).toBeVisible();
     const source = join(input, originals[0]!);
     const hash = createHash("sha256")
@@ -404,6 +424,7 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     await expect(book(page, "Renamed Field Notes")).toBeVisible();
     await unlink(source);
     await book(page, "Renamed Field Notes").click();
+    await page.getByRole("link", { name: "预览原始 PDF" }).click();
     await alignedText(page, "English Field Notes");
     const text = page
       .locator(".textLayer span")
@@ -488,6 +509,7 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     page = app.page;
     await expect(book(page, "Renamed Field Notes")).toBeVisible();
     await book(page, "Renamed Field Notes").click();
+    await page.getByRole("link", { name: "预览原始 PDF" }).click();
     await expect(page.getByRole("spinbutton", { name: "页码" })).toHaveValue(
       "3",
     );
@@ -512,6 +534,7 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     await back(page);
 
     await book(page, "Parallel Reading Study").click();
+    await page.getByRole("link", { name: "预览原始 PDF" }).click();
     const left = await page
       .locator(".textLayer span")
       .filter({ hasText: "Left column example 1." })
@@ -531,6 +554,7 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     await page.screenshot({ path: join(photoOutput, "reader.png") });
     await back(page);
     await book(page, "Figures and Formulas").click();
+    await page.getByRole("link", { name: "预览原始 PDF" }).click();
     await alignedText(page, "Cell 1, 1");
     await page
       .getByRole("combobox", { name: "页面适应方式" })
@@ -539,6 +563,7 @@ test("native PDF library, reader, persistence, offline assets and 360-page perfo
     await page.screenshot({ path: join(photoOutput, "figures.png") });
     await back(page);
     await book(page, "Scanned Study Sheet").click();
+    await page.getByRole("link", { name: "预览原始 PDF" }).click();
     await expect(page.locator(".pdfViewer canvas").first()).toBeVisible();
     await expect(
       page.getByText("本页无文本层，扫描内容暂不支持查词和翻译。"),

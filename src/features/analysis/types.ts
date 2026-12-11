@@ -1,4 +1,4 @@
-export const ANALYZER_VERSION = 1;
+export const ANALYZER_VERSION = 2;
 
 export type Box = [number, number, number, number];
 export type TextMatrix = [number, number, number, number, number, number];

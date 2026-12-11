@@ -12,7 +12,7 @@ use crate::error::AppError;
 
 use super::Storage;
 
-const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 const JOBS: &str = "SELECT d.id,d.page_count,j.extracted,j.indexed,j.error,j.characters,
     j.paragraphs,j.sentences,j.words,j.elapsed_ms,d.sha256,d.byte_size,j.carry,j.references_started,
     CASE WHEN j.error IS NOT NULL THEN 'failed'
@@ -604,7 +604,7 @@ mod tests {
         let output = dir.path().join("analysis.json");
         export_document(&storage, 1, &output).unwrap();
         let exported: Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
-        assert_eq!(exported["parserVersion"], 1);
+        assert_eq!(exported["parserVersion"], VERSION);
         library::delete(&storage, 1).unwrap();
         storage
             .with_connection(|db| {

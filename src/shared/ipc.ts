@@ -19,9 +19,41 @@ export type AppErrorCode =
   | "invalid_word"
   | "dictionary_unavailable"
   | "pronunciation_unavailable"
+  | keyof typeof aiErrors
   | "internal";
 
+const aiErrors = {
+  ai_config:
+    "请检查 AI 服务地址、模型和高级参数。明文 HTTP 仅适用于已允许的本机地址。",
+  ai_credentials: "无法访问 Windows 凭据管理器。",
+  ai_auth: "API 密钥缺失、无效或无权调用该模型。",
+  ai_model: "模型不存在，或该地址未提供 Chat Completions 接口。",
+  ai_quota: "服务商额度不足，请检查余额及计费设置。",
+  ai_rate: "达到服务商限流，程序将按服务器建议等待后重试。",
+  ai_timeout: "请求超时，远端可能已经计费。",
+  ai_network: "连接中断或无法建立安全连接，请检查网络和服务地址。",
+  ai_tls: "无法验证服务商的 TLS 证书，请检查域名、证书和系统时间。",
+  ai_server: "服务商暂时无法处理请求。",
+  ai_context: "模型上下文或输出限制过小，请检查高级参数。",
+  ai_provider: "服务商拒绝了请求，请检查模型及 Chat Completions 兼容性。",
+  ai_redirect: "服务地址返回跳转，请直接填写最终的 API 地址。",
+  ai_structure: "返回内容不完整或格式不符。已验证的条目会保留。",
+  ai_uncertain: "上次发送的请求未确认结果，远端可能已计费。",
+  ai_index: "当前版本的文本索引尚未准备就绪。",
+  ai_scan: "此 PDF 没有可翻译的英文文本，可预览原始页面。",
+  ai_consent: "请重新确认发送范围、模型和预算。",
+  ai_budget: "已达到任务的估算预算，等待你决定是否继续。",
+  ai_state: "任务状态已变化，请刷新后重试。",
+} as const;
+
+export function aiMessage(code: string) {
+  return Object.hasOwn(aiErrors, code)
+    ? aiErrors[code as keyof typeof aiErrors]
+    : "暂时无法完成 AI 操作，请重试。";
+}
+
 const errorMessages: Record<AppErrorCode, string> = {
+  ...aiErrors,
   desktop_required: "请在桌面应用中查看本地存储状态。",
   storage_unavailable: "无法创建本地数据目录，请检查目录权限后重试。",
   database_unavailable: "无法打开本地数据库，请重试。",

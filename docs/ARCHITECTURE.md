@@ -14,7 +14,7 @@ Tauri `app_local_data_dir()` 在 Windows 解析 `%LOCALAPPDATA%\io.github.englis
 | --------------- | ------------------------------------------------------------ |
 | `documents/`    | 以 SHA-256 命名的本地 PDF，`staging/` 存放导入中的临时副本。 |
 | `database/`     | `englishreader.sqlite3` 和 SQLite 可能创建的伴随文件。       |
-| `cache/`        | 派生资源目录，预留。永久 AI 结果的持久化方案在阶段 4 落地。  |
+| `cache/`        | 派生资源目录。AI 译文与语境释义存入 SQLite。                 |
 | `dictionaries/` | 符合再分发条款的词典数据，预留。                             |
 | `audio/`        | 合规的发音资源，预留。                                       |
 | `logs/`         | 应用诊断日志，按天轮转，保留上限为 7 个日志文件。            |
@@ -58,8 +58,9 @@ PDF.js Viewer 按视口优先调度页面，连续模式保留轻量页容器，
 ## 后续边界
 
 - 后续词典和译文以单词出现 ID、句子 ID 及解析器版本为引用。重新解析时保留旧版本索引以供关联迁移。
-- Windows Credential Manager 为阶段 4 的 API 密钥存储方案。Rust 按应用与配置标识访问凭据，SQLite 仅保存非敏感配置及凭据标识。密钥留在后端请求路径，错误和日志排除密钥、请求头与未经清理的服务响应。
-- 阶段 4 设计可恢复任务与永久缓存，按文档内容和处理配置确保重复阅读命中既有结果。
+- `src-tauri/src/translation/` 负责服务配置、Windows Credential Manager、WinHTTP 请求、分批估算、结构化结果校验、队列和永久缓存。`src/features/translation/` 负责正式阅读准入、估算确认和任务展示。
+- 版面、段落及句词边界统一使用 PDF.js 原始矩阵、页框及字体度量。DOM 字形数据只参与显示区域与命中。解析器 v2 重新索引既有文档，保留旧行。任务及缓存按文档哈希、解析器版本、目标 ID 和源哈希校验。
+- 并发派发在 SQLite 事务内预留批次和预算，完成后原子提交有效条目。崩溃恢复将结果不明的在途请求标为不确定，保存成功的条目保持有效。 [AI 接口和数据协议](AI.md)
 - Windows CI 检查格式、静态分析、前后端测试和 NSIS 构建。正式发布以及干净 Windows 设备安装或解压验收在阶段 9 执行。
 
 参考 [Tauri IPC](https://v2.tauri.app/develop/calling-rust/)、[SQLite `user_version`](https://www.sqlite.org/pragma.html#pragma_user_version)、[Tailwind CSS 的 Vite 集成](https://tailwindcss.com/docs/installation/using-vite)和 [Tauri Windows 安装程序文档](https://v2.tauri.app/distribute/windows-installer/)。

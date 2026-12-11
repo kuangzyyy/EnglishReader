@@ -6,7 +6,9 @@ import { useLibrary } from "../features/library/useLibrary";
 import { scheduleAnalysis } from "../features/analysis/queue";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { VocabularyPage } from "../features/vocabulary/VocabularyPage";
-import { pageFromHash, pageIds, pages, readerIdFromHash } from "./navigation";
+import { scheduleJobs, useJobs } from "../features/translation/api";
+import { TranslationGate } from "../features/translation/TranslationGate";
+import { documentRoute, pageFromHash, pageIds, pages } from "./navigation";
 
 const DocumentReader = lazy(() =>
   import("../features/reader/ReaderPage").then((module) => ({
@@ -37,15 +39,41 @@ function subscribe(onChange: () => void) {
 export function App() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
   const page = pageFromHash(hash);
-  const readerId = readerIdFromHash(hash);
+  const route = documentRoute(hash);
   const library = useLibrary();
+  const { jobs, error } = useJobs();
   const { refresh } = library;
   useEffect(scheduleAnalysis, []);
+  useEffect(scheduleJobs, []);
   useEffect(() => {
     if (page === "library") void refresh();
   }, [page, refresh]);
 
-  if (readerId !== null)
+  if (route) {
+    const job = jobs?.find((entry) => entry.document === route.id);
+    if (
+      route.mode !== "preview" &&
+      (route.mode === "translation" || !job?.readable)
+    ) {
+      if (!jobs && !error)
+        return (
+          <p className="reader-opening" role="status">
+            正在读取翻译状态…
+          </p>
+        );
+      const title = library.documents.find(
+        (entry) => entry.id === route.id,
+      )?.title;
+      return (
+        <TranslationGate
+          key={route.id}
+          id={route.id}
+          {...(job && { job })}
+          {...(title && { title })}
+          {...(error && { error })}
+        />
+      );
+    }
     return (
       <Suspense
         fallback={
@@ -54,9 +82,14 @@ export function App() {
           </p>
         }
       >
-        <DocumentReader key={readerId} id={readerId} />
+        <DocumentReader
+          key={`${route.mode}/${route.id}`}
+          id={route.id}
+          formal={route.mode === "reader"}
+        />
       </Suspense>
     );
+  }
   const View = page === "library" ? null : views[page];
 
   return (

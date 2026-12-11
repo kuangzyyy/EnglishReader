@@ -5,6 +5,7 @@ mod dictionary;
 mod error;
 mod logging;
 mod storage;
+mod translation;
 
 use storage::{AppPaths, Storage, imports::Imports};
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
@@ -32,6 +33,7 @@ fn main() {
                 app.path().resource_dir()?.join("offline"),
             ));
             app.manage(Storage::new(paths));
+            translation::launch(app.handle().clone());
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -46,6 +48,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::storage_status,
+            translation::ai_request,
             dictionary::lookup_word,
             dictionary::pronounce_word,
             dictionary::word_double_click_ms,

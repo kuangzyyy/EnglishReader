@@ -29,6 +29,50 @@ function sheet(page: number, items: RawItem[]): RawPage {
 }
 
 describe("document analysis", () => {
+  it("assigns the same order, text and IDs with different display geometry", () => {
+    const pages = [
+      sheet(1, [
+        line("Title for the document", 60, 730, 20),
+        line("Right first sentence.", 340, 610),
+        line("Right second sentence.", 340, 598),
+        line("Left first sentence.", 50, 610),
+        line("Left second sentence.", 50, 598),
+      ]),
+    ];
+    const resized = pages.map((page) => ({
+      ...page,
+      items: page.items.map((item, i) => ({
+        ...item,
+        box: [
+          20 * i,
+          900 - 70 * i,
+          450 + 20 * i,
+          920 - 70 * i,
+        ] as RawItem["box"],
+        glyphs:
+          i % 2
+            ? []
+            : item.glyphs.map(([a, b, x1, y1, x2, y2]): Glyph => [
+                a,
+                b,
+                x1 * 1.5,
+                y1 * 1.5,
+                x2 * 1.5,
+                y2 * 1.5,
+              ]),
+      })),
+    }));
+    const run = (pages: RawPage[]) =>
+      indexBatch(
+        { pages, start: 1, end: 1, total: 1, carry: [], references: false },
+        new Set(),
+        new Set(),
+        "digest:v2",
+      ).paragraphs;
+    expect(run(pages).length).toBeGreaterThan(0);
+    expect(run(resized)).toEqual(run(pages));
+  });
+
   it("keeps academic names, decimals, citations, quotations and ellipses inside their sentences", () => {
     const sentences = [
       "Dr. Reed, et al. measured 3.14 and used Eq. 2 (see Fig. 1). [12]",

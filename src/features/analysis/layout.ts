@@ -1,4 +1,4 @@
-import { union } from "./geometry";
+import { logicalBox, union } from "./geometry";
 import type {
   ContentKind,
   Line,
@@ -34,7 +34,7 @@ function edgeKey(part: "top" | "bottom", text: string) {
 
 function bandItems(page: RawPage) {
   const ordered = page.items
-    .map((item, index) => ({ item, index }))
+    .map((item, index) => ({ item: { ...item, box: logicalBox(item) }, index }))
     .filter(({ item }) => item.text.trim().length)
     .sort(
       (a, b) =>
@@ -248,7 +248,7 @@ function orientedLines(page: RawPage, repeated: Set<string>) {
         return (
           item.direction === "rtl" ||
           Math.abs(item.matrix[1]) > Math.abs(item.matrix[0]) * 0.35 ||
-          !item.glyphs.length
+          (!item.width && item.text.trim().length > 1)
         );
       }),
     };

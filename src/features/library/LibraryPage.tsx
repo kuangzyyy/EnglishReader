@@ -16,6 +16,14 @@ import { libraryApi } from "../../shared/library-api";
 import type { LibraryDocument } from "../../shared/library-api";
 import { Thumbnail } from "../pdf/Thumbnail";
 import { AnalysisStatus } from "../analysis/status";
+import {
+  jobLabels,
+  refreshJobs,
+  translationApi,
+  useJob,
+} from "../translation/api";
+import { JobProgress } from "../translation/TranslationGate";
+import { aiMessage } from "../../shared/ipc";
 import type { LibraryState } from "./useLibrary";
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
@@ -55,6 +63,16 @@ function Book({
   book: LibraryDocument;
   onAction: (value: DialogState) => void;
 }) {
+  const job = useJob(book.id);
+  const [translationError, setTranslationError] = useState("");
+  const taskAction =
+    job?.state === "paused"
+      ? (["resume", "继续"] as const)
+      : job?.state === "failed" || job?.state === "retry"
+        ? (["retry", "重试"] as const)
+        : job?.state === "running" || job?.state === "queued"
+          ? (["pause", "暂停"] as const)
+          : undefined;
   const percentage = book.lastPage
     ? Math.min(100, Math.round((book.lastPage / book.pageCount) * 100))
     : 0;
@@ -77,6 +95,39 @@ function Book({
         </div>
       </a>
       <AnalysisStatus id={book.id} />
+      <div className="analysis-status grid gap-1">
+        <a
+          href={`#translation/${book.id}`}
+          aria-label={`翻译任务 ${book.title}`}
+        >
+          {job ? jobLabels[job.state] : "未翻译"} · 翻译任务
+        </a>
+        {job && <JobProgress job={job} />}
+        {job && taskAction && (
+          <button
+            className="button justify-self-start"
+            type="button"
+            onClick={() => {
+              setTranslationError("");
+              void translationApi
+                .control(job.id, taskAction[0])
+                .then(refreshJobs, (failure: unknown) =>
+                  setTranslationError(toAppError(failure).message),
+                );
+            }}
+          >
+            {taskAction[1]}
+          </button>
+        )}
+        {job?.error && (
+          <span className="text-error">{aiMessage(job.error)}</span>
+        )}
+        {translationError && (
+          <p className="text-error" role="alert">
+            {translationError}
+          </p>
+        )}
+      </div>
       <div className="book-footer">
         <dl>
           <div>
@@ -161,7 +212,7 @@ function BookDialog({
         {deleting ? (
           <p>
             将从书架删除《{action.document.title}
-            》及其阅读记录和书签。外部原始文件会保留。
+            》及其阅读记录、书签和翻译缓存。外部原始文件会保留。
           </p>
         ) : (
           <label className="grid gap-2">
