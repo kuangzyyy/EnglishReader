@@ -564,22 +564,45 @@ pub fn cached(db: &Connection, doc: i64, id: &str, kind: &str) -> Result<Option<
     if !matches!(kind, "word" | "sentence") || id.len() > 200 {
         return Err(AppError::Ai("ai_index"));
     }
-    let entry = db.query_row(
-        "SELECT j.id,s.source_hash FROM translation_jobs j JOIN documents d ON d.id=j.document_id AND d.sha256=j.document_hash
-         JOIN translation_sources s ON s.job_id=j.id AND s.id=?3 AND s.kind=?4 AND s.fingerprint=d.sha256
-         WHERE j.document_id=?1 AND j.parser_version=?2 AND j.state IN('complete','partial')
-         AND s.parts=(SELECT count(*) FROM translation_units u WHERE u.job_id=j.id AND u.target=s.id AND u.state='done')
-         ORDER BY (j.state='complete') DESC,j.id DESC LIMIT 1",
-        params![doc,VERSION,id,kind], |r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?;
-    let Some((job, fingerprint)) = entry else {
+    let Some(fingerprint) = plan::current_hash(db, doc, id, kind)? else {
         return Ok(None);
     };
-    if plan::current_hash(db, doc, id, kind)?.as_deref() != Some(&fingerprint) {
+    cached_with_hash(db, doc, id, kind, &fingerprint)
+}
+
+pub(crate) fn sentence_with_source(
+    db: &Connection,
+    doc: i64,
+    id: &str,
+    source: &str,
+) -> Result<Option<String>, AppError> {
+    cached_with_hash(db, doc, id, "sentence", &config::hash(source))
+}
+
+fn cached_with_hash(
+    db: &Connection,
+    doc: i64,
+    id: &str,
+    kind: &str,
+    fingerprint: &str,
+) -> Result<Option<String>, AppError> {
+    let job = db.prepare_cached(
+        "SELECT j.id FROM translation_jobs j JOIN documents d ON d.id=j.document_id AND d.sha256=j.document_hash
+         JOIN translation_sources s ON s.job_id=j.id AND s.id=?3 AND s.kind=?4 AND s.fingerprint=d.sha256
+         WHERE j.document_id=?1 AND j.parser_version=?2 AND j.state IN('complete','partial')
+         AND s.source_hash=?5 AND s.parts=(SELECT count(*) FROM translation_units u WHERE u.job_id=j.id AND u.target=s.id AND u.state='done')
+         ORDER BY (j.state='complete') DESC,j.id DESC LIMIT 1")?
+        .query_row(params![doc,VERSION,id,kind,fingerprint], |r|r.get::<_,i64>(0)).optional()?;
+    let Some(job) = job else {
         return Ok(None);
-    }
-    let mut q=db.prepare("SELECT answer FROM translation_units WHERE job_id=?1 AND target=?2 AND state='done' ORDER BY part")?;
+    };
+    let mut q=db.prepare_cached("SELECT answer FROM translation_units WHERE job_id=?1 AND target=?2 AND state='done' ORDER BY part")?;
     let parts = q
-        .query_map(params![job, id], |r| r.get::<_, String>(0))?
+        .query_map(params![job, id], |r| r.get::<_, Option<String>>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Some(parts.join("")))
+    Ok(parts
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .map(|parts| parts.join(""))
+        .filter(|answer| !answer.trim().is_empty()))
 }

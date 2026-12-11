@@ -159,6 +159,29 @@ pub async fn save_reading_progress(
 }
 
 #[tauri::command]
+pub async fn save_reader_preferences(
+    app: AppHandle,
+    id: i64,
+    preferences: crate::storage::bilingual::Preferences,
+) -> Result<(), CommandError> {
+    worker(app, move |storage, _| {
+        crate::storage::bilingual::save(storage, id, preferences)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn read_local_translation(
+    app: AppHandle,
+    request: crate::storage::bilingual::Request,
+) -> Result<serde_json::Value, CommandError> {
+    worker(app, move |storage, _| {
+        crate::storage::bilingual::read(storage, request)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn add_bookmark(
     app: AppHandle,
     id: i64,

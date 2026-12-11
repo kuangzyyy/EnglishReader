@@ -21,6 +21,7 @@ import { dictionaryApi } from "./service";
 import type { Lookup } from "./service";
 import { useSpeech } from "./speech";
 import { translationApi } from "../translation/api";
+import type { Description } from "../reader/reading-translation";
 
 type Hit = NonNullable<Awaited<ReturnType<ReturnType<typeof usePageHit>>>>;
 type Picked = Hit & {
@@ -52,6 +53,8 @@ export function DictionaryLayer({
   contextEnabled,
   manual,
   onManualClose,
+  onWordSentence,
+  onEmpty,
 }: {
   id: number;
   page: number;
@@ -61,6 +64,8 @@ export function DictionaryLayer({
   contextEnabled: boolean;
   manual: boolean;
   onManualClose: () => void;
+  onWordSentence?: (sentence: Description) => void;
+  onEmpty?: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -109,7 +114,11 @@ export function DictionaryLayer({
     (gesture: TextGesture) => {
       void findHit(gesture.point)
         .then((hit) => {
-          if (!gesture.current() || !hit) return;
+          if (!gesture.current()) return;
+          if (!hit) {
+            onEmpty?.();
+            return;
+          }
           if (gesture.mode === "sentence") {
             if (hit.sentence)
               scroll.current?.dispatchEvent(
@@ -121,6 +130,7 @@ export function DictionaryLayer({
             return;
           }
           if (!/\p{L}/u.test(hit.word.text)) return;
+          if (hit.sentence) onWordSentence?.(hit.sentence);
           setPicked({
             ...hit,
             point: gesture.point,
@@ -133,7 +143,7 @@ export function DictionaryLayer({
           if (gesture.current()) console.warn("Local word hit failed", error);
         });
     },
-    [findHit, lookup, scroll],
+    [findHit, lookup, onEmpty, onWordSentence, scroll],
   );
   useTextGestures(scroll, clickEnabled, inspect, dismiss);
   const occurrence = picked?.word.id;

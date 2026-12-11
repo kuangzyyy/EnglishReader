@@ -44,7 +44,13 @@ export async function startMock(secret: string) {
       fault?: Fault;
     }[],
   };
-  const options = { delayMs: 0, faults: [] as Fault[], requireKey: true };
+  const options = {
+    delayMs: 0,
+    faults: [] as Fault[],
+    requireKey: true,
+    translateSentence: undefined as
+      ((payload: Payload, id: number, text: string) => string) | undefined,
+  };
   const server = createServer(async (request, response) => {
     const began = performance.now();
     stats.total++;
@@ -125,7 +131,13 @@ export async function startMock(secret: string) {
     let answers = payload.targets
       .map(({ id, kind, text, context }) => {
         const sentence = payload.context[context]?.text ?? "";
-        if (kind === "s") return [id, "ok", "这是用于验证映射的句子译文。"];
+        if (kind === "s")
+          return [
+            id,
+            "ok",
+            options.translateSentence?.(payload, id, text) ??
+              "这是用于验证映射的句子译文。",
+          ];
         if (/^launched$/i.test(text))
           return [id, "ok", sentence.includes("rocket") ? "发射" : "启动"];
         if (/^zqxvior$/i.test(text)) return [id, "ok", "虚构粒子名称"];

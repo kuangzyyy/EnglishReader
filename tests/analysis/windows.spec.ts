@@ -127,12 +127,15 @@ async function alive(pid: number) {
 }
 
 async function close(app: App) {
-  await app.browser.close().catch(() => {});
-  if (await alive(app.pid)) {
-    await powershell(
-      `$process = Get-Process -Id ${app.pid} -ErrorAction SilentlyContinue; if ($process) { [void]$process.CloseMainWindow() }`,
-    );
-    await expect.poll(() => alive(app.pid), { timeout: 12000 }).toBe(false);
+  try {
+    if (await alive(app.pid)) {
+      await powershell(
+        `$process = Get-Process -Id ${app.pid} -ErrorAction SilentlyContinue; if ($process) { [void]$process.CloseMainWindow() }`,
+      );
+      await expect.poll(() => alive(app.pid), { timeout: 12000 }).toBe(false);
+    }
+  } finally {
+    await app.browser.close().catch(() => {});
   }
   await expect
     .poll(

@@ -1,10 +1,14 @@
-import { X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { toAppError } from "../../shared/ipc";
 import { libraryApi } from "../../shared/library-api";
-import type { Progress, ReadingDocument } from "../../shared/library-api";
+import type {
+  Progress,
+  ReaderPreferences,
+  ReadingDocument,
+  ReadingPosition,
+} from "../../shared/library-api";
 import { loadPdf } from "../pdf/document";
 import { pdfErrorMessage } from "../pdf/errors";
 import { ReaderSidebar } from "./ReaderSidebar";
@@ -14,6 +18,10 @@ import { createViewer } from "./viewer";
 import { DebugPanel } from "../analysis/DebugPanel";
 import { DictionaryLayer } from "../dictionary/DictionaryLayer";
 import type { FindState, OutlineNode, Viewer } from "./viewer";
+import { BilingualPane } from "./BilingualPane";
+import { ReadingDivider, SentenceHighlight } from "./ReadingOverlays";
+import { SentencePanel } from "./SentencePanel";
+import { useReadingTranslation } from "./useReadingTranslation";
 import "pdfjs-dist/web/pdf_viewer.css";
 
 const emptyPosition = { page: 1, pdfX: null, pdfY: null };
@@ -27,10 +35,10 @@ const initialProgress: Progress = {
 const emptyMatches: FindState = { total: 0, current: 0, pages: [] };
 const saveOperations = new Map<number, Promise<void>>();
 
-function saveProgress(id: number, progress: Progress) {
+function enqueueSave(id: number, save: () => Promise<void>) {
   const queued = (saveOperations.get(id) ?? Promise.resolve())
     .catch(() => {})
-    .then(() => libraryApi.saveProgress(id, progress));
+    .then(save);
   saveOperations.set(id, queued);
   const remove = () => {
     if (saveOperations.get(id) === queued) saveOperations.delete(id);
@@ -91,6 +99,7 @@ function DocumentSession({
   const element = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer>(null);
   const pending = useRef<Progress | undefined>(undefined);
+  const pendingPreferences = useRef<ReaderPreferences | undefined>(undefined);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -101,8 +110,8 @@ function DocumentSession({
   const [outline, setOutline] = useState<OutlineNode[]>([]);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [tab, setTab] = useState<SideTab>("outline");
-  const [left, setLeft] = useState(true);
-  const [right, setRight] = useState(false);
+  const [preferences, setPreferences] = useState(record.preferences);
+  const latestPreferences = useRef(record.preferences);
   const [focused, setFocused] = useState(false);
   const [ready, setReady] = useState(false);
   const [debug, setDebug] = useState(false);
@@ -117,10 +126,55 @@ function DocumentSession({
   const flush = useCallback(() => {
     clearTimeout(saveTimer.current);
     const saved = pending.current;
+    const layout = pendingPreferences.current;
     pending.current = undefined;
-    if (saved) return saveProgress(id, saved);
+    pendingPreferences.current = undefined;
+    if (saved || layout)
+      return enqueueSave(id, async () => {
+        if (saved) await libraryApi.saveProgress(id, saved);
+        if (layout) await libraryApi.savePreferences(id, layout);
+      });
     return saveOperations.get(id) ?? Promise.resolve();
   }, [id]);
+  const updatePreferences = useCallback(
+    (change: Partial<ReaderPreferences>) => {
+      const next = { ...latestPreferences.current, ...change };
+      latestPreferences.current = next;
+      pendingPreferences.current = next;
+      setPreferences(next);
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(
+        () =>
+          void flush().catch((failure: unknown) =>
+            setToast(toAppError(failure).message),
+          ),
+        220,
+      );
+    },
+    [flush],
+  );
+  const reading = useReadingTranslation({
+    id,
+    initialPage: initial?.page ?? 1,
+    ready,
+    formal,
+    viewer,
+    scroll: container,
+    preferences,
+    update: updatePreferences,
+    notify: setToast,
+  });
+  const { close: closeTranslation, takePdf } = reading;
+
+  function jump(position: ReadingPosition) {
+    takePdf();
+    const target = {
+      ...position,
+      page: Math.max(1, Math.min(document.pageCount, position.page)),
+    };
+    viewer.current?.goTo(target);
+    reading.followPdf(target);
+  }
 
   useEffect(() => {
     const viewport = container.current;
@@ -243,12 +297,12 @@ function DocumentSession({
 
   const find = useCallback(() => {
     setFocused(false);
-    setLeft(true);
+    updatePreferences({ navigation: true });
     setTab("search");
     requestAnimationFrame(() =>
       window.document.getElementById("reader-search")?.focus(),
     );
-  }, []);
+  }, [updatePreferences]);
 
   const bookmark = useCallback(() => {
     const position = viewer.current?.snapshot();
@@ -266,6 +320,7 @@ function DocumentSession({
   useEffect(() => {
     const viewport = container.current;
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const modified = event.ctrlKey || event.metaKey;
       if (modified && event.key.toLowerCase() === "f") {
         event.preventDefault();
@@ -280,6 +335,7 @@ function DocumentSession({
       const current = viewer.current;
       if (!current || !ready) return;
       if (event.key === "Escape") {
+        closeTranslation();
         setFocused(false);
         return;
       }
@@ -294,6 +350,7 @@ function DocumentSession({
         return;
       }
       if (modified && ["+", "=", "-", "0"].includes(event.key)) {
+        takePdf();
         event.preventDefault();
         if (event.key === "0") current.setZoom("page-width");
         else current.zoomBy(event.key === "-" ? 1 / 1.2 : 1.2);
@@ -306,9 +363,14 @@ function DocumentSession({
           : 0;
       if (
         step &&
+        !(
+          event.target instanceof HTMLElement &&
+          event.target.closest(".parallel-scroll")
+        ) &&
         (progress.readingMode === "single" || event.key.startsWith("Arrow"))
       ) {
         event.preventDefault();
+        takePdf();
         current.goTo({
           ...emptyPosition,
           page: (current.snapshot()?.page ?? 1) + step,
@@ -326,7 +388,7 @@ function DocumentSession({
       window.removeEventListener("keydown", onKey);
       viewport?.removeEventListener("wheel", onWheel);
     };
-  }, [bookmark, find, progress.readingMode, ready]);
+  }, [bookmark, closeTranslation, find, progress.readingMode, ready, takePdf]);
 
   return (
     <main className="reader-shell" aria-label="PDF 阅读器">
@@ -352,8 +414,13 @@ function DocumentSession({
         progress={progress}
         count={document.pageCount}
         ready={ready}
-        left={!focused && left}
-        right={!focused && right}
+        left={!focused && preferences.navigation}
+        right={!focused && reading.showPanel}
+        presentation={formal ? preferences.mode : undefined}
+        present={(value) => {
+          setFocused(false);
+          reading.mode(value);
+        }}
         focused={focused}
         back={() =>
           void flush().then(
@@ -367,26 +434,42 @@ function DocumentSession({
         }
         goTo={(number) => {
           if (Number.isInteger(number) && number > 0)
-            viewer.current?.goTo({ ...emptyPosition, page: number });
+            jump({ ...emptyPosition, page: number });
         }}
-        zoom={(mode, factor) => viewer.current?.setZoom(mode, factor)}
-        mode={(mode) => viewer.current?.setMode(mode)}
-        rotate={() => viewer.current?.rotate()}
+        zoom={(mode, factor) => {
+          takePdf();
+          viewer.current?.setZoom(mode, factor);
+        }}
+        mode={(mode) => {
+          takePdf();
+          viewer.current?.setMode(mode);
+        }}
+        rotate={() => {
+          takePdf();
+          viewer.current?.rotate();
+        }}
         bookmark={bookmark}
         find={find}
         dictionary={() => setDictionary(true)}
         toggleLeft={() => {
           setFocused(false);
-          setLeft((value) => focused || !value);
+          updatePreferences({ navigation: focused || !preferences.navigation });
         }}
         toggleRight={() => {
           setFocused(false);
-          setRight((value) => focused || !value);
+          reading.toggle();
         }}
         focus={() => setFocused((value) => !value)}
       />
-      <div className="reader-workspace">
-        {left && !focused && (
+      <div
+        className="reader-workspace"
+        style={
+          {
+            "--reading-pane-width": `${preferences.width}px`,
+          } as React.CSSProperties
+        }
+      >
+        {preferences.navigation && !focused && (
           <ReaderSidebar
             document={document}
             pdf={pdf}
@@ -398,19 +481,26 @@ function DocumentSession({
             search={search}
             matches={matches}
             onSearch={(query) => {
+              takePdf();
               setSearch(query);
               setMatches(emptyMatches);
               viewer.current?.find(query.trim());
             }}
-            onFind={(previous) =>
-              viewer.current?.find(search.trim(), true, previous)
-            }
-            onJump={(position) => viewer.current?.goTo(position)}
-            onOutline={(destination) =>
+            onFind={(previous) => {
+              takePdf();
+              viewer.current?.find(search.trim(), true, previous);
+            }}
+            onJump={jump}
+            onOutline={(destination) => {
+              takePdf();
               void viewer.current
                 ?.outline(destination)
-                .catch(() => setToast("无法定位此目录项。"))
-            }
+                .then(() => {
+                  const target = viewer.current?.snapshot();
+                  if (target) reading.followPdf(target);
+                })
+                .catch(() => setToast("无法定位此目录项。"));
+            }}
             onAddBookmark={bookmark}
             onDeleteBookmark={(bookmarkId) =>
               void libraryApi
@@ -430,6 +520,13 @@ function DocumentSession({
           >
             <div ref={element} className="pdfViewer" />
           </div>
+          {reading.regions.length > 0 && (
+            <SentenceHighlight
+              viewer={viewer}
+              scroll={container}
+              regions={reading.regions}
+            />
+          )}
           {debug && ready && (
             <DebugPanel
               id={id}
@@ -457,6 +554,8 @@ function DocumentSession({
               contextEnabled={formal}
               manual={dictionary}
               onManualClose={closeDictionary}
+              onWordSentence={reading.word}
+              onEmpty={reading.miss}
             />
           )}
           {error ? (
@@ -469,20 +568,40 @@ function DocumentSession({
             </p>
           ) : null}
         </section>
-        {right && !focused && (
-          <aside className="reader-assistant" aria-label="学习助手">
-            <div>
-              <h2>学习助手</h2>
-              <button
-                className="icon-button"
-                aria-label="关闭学习助手"
-                onClick={() => setRight(false)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <p>学习辅助功能将在后续阶段开放。</p>
-          </aside>
+        {!focused && (reading.bilingual || reading.showPanel) && (
+          <ReadingDivider
+            width={preferences.width}
+            resize={(width) =>
+              updatePreferences({ width: Math.min(1000, Math.max(270, width)) })
+            }
+          />
+        )}
+        {!focused && reading.bilingual && (
+          <BilingualPane
+            documentId={id}
+            pages={document.pageCount}
+            focus={reading.focus}
+            selected={reading.selected}
+            font={preferences.fontSize}
+            synchronized={preferences.synchronized}
+            setFont={(fontSize) => updatePreferences({ fontSize })}
+            toggleSync={reading.toggleSync}
+            position={reading.position}
+            pick={reading.pick}
+            report={reading.report}
+            intent={reading.takeRight}
+            recovery={`#translation/${id}`}
+          />
+        )}
+        {!focused && reading.showPanel && (
+          <SentencePanel
+            key={reading.selection?.item.id ?? "empty"}
+            selection={reading.selection}
+            close={reading.close}
+            locate={reading.locate}
+            navigate={reading.navigate}
+            recovery={`#translation/${id}`}
+          />
         )}
       </div>
     </main>

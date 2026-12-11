@@ -70,6 +70,23 @@ export async function createViewer(
 
   let ready = false;
   let lastLocation: ReadingPosition | null = null;
+  let width = container.clientWidth;
+  let height = container.clientHeight;
+  let resizeFrame = 0;
+  const resize = new ResizeObserver(() => {
+    if (width === container.clientWidth && height === container.clientHeight)
+      return;
+    width = container.clientWidth;
+    height = container.clientHeight;
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      if (!ready || signal.aborted) return;
+      const fit = viewer.currentScaleValue;
+      if (fit === "page-fit" || fit === "page-width")
+        viewer.currentScaleValue = fit;
+    });
+  });
+  resize.observe(container);
   function snapshot(): Progress | null {
     if (!ready || signal.aborted) return null;
     const page = viewer.currentPageNumber;
@@ -226,13 +243,14 @@ export async function createViewer(
     outline(destination: NonNullable<OutlineNode["dest"]>) {
       return linkService.goToDestination(destination);
     },
-    async locate(position: ReadingPosition) {
+    async locate(position: ReadingPosition, current = () => true) {
       const view = viewer.getPageView(position.page - 1);
       if (view && !view.pdfPage) {
         const page = await document.getPage(position.page);
         signal.throwIfAborted();
         if (!view.pdfPage) view.setPdfPage(page);
       }
+      if (!current()) return;
       if (!view || position.pdfX === null || position.pdfY === null) {
         goTo(position);
         return;
@@ -281,6 +299,8 @@ export async function createViewer(
       };
     },
     destroy() {
+      cancelAnimationFrame(resizeFrame);
+      resize.disconnect();
       viewer.setDocument(null);
       linkService.setDocument(null);
     },

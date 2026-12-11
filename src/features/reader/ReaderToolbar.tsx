@@ -65,6 +65,8 @@ interface ToolbarProps {
   right: boolean;
   focused: boolean;
   ready: boolean;
+  presentation?: "original" | "bilingual" | undefined;
+  present: (value: "original" | "bilingual") => void;
 }
 
 export function ReaderToolbar(props: ToolbarProps) {
@@ -179,6 +181,22 @@ export function ReaderToolbar(props: ToolbarProps) {
         <option value="continuous">连续滚动</option>
         <option value="single">单页阅读</option>
       </select>
+      {props.presentation && (
+        <select
+          className="field"
+          value={props.presentation}
+          aria-label="译文显示方式"
+          disabled={!ready}
+          onChange={(event) =>
+            props.present(
+              event.target.value === "bilingual" ? "bilingual" : "original",
+            )
+          }
+        >
+          <option value="original">原文阅读</option>
+          <option value="bilingual">中英对照</option>
+        </select>
+      )}
       <div className="reader-tool-group reader-extra">
         <Tool
           icon={RotateCw}
@@ -211,12 +229,14 @@ export function ReaderToolbar(props: ToolbarProps) {
           action={props.focus}
           pressed={props.focused}
         />
-        <Tool
-          icon={PanelRight}
-          label="学习助手"
-          action={props.toggleRight}
-          pressed={props.right}
-        />
+        {props.presentation === "original" && (
+          <Tool
+            icon={PanelRight}
+            label="句子翻译"
+            action={props.toggleRight}
+            pressed={props.right}
+          />
+        )}
       </div>
     </div>
   );

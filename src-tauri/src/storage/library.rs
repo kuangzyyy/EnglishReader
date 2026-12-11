@@ -61,6 +61,7 @@ pub struct ReadingDocument {
     document: Document,
     progress: Option<Progress>,
     bookmarks: Vec<Bookmark>,
+    preferences: super::bilingual::Preferences,
 }
 
 fn document_row(row: &Row<'_>) -> rusqlite::Result<Document> {
@@ -174,7 +175,7 @@ pub fn open(storage: &Storage, id: i64) -> Result<ReadingDocument, AppError> {
                 reading_mode: row.get(5)?, rotation: row.get(6)?,
             }),
         ).optional()?;
-        Ok(ReadingDocument { document, progress, bookmarks: read_bookmarks(db, id)? })
+        Ok(ReadingDocument { document, progress, bookmarks: read_bookmarks(db, id)?, preferences: super::bilingual::preferences(db, id)? })
     })
 }
 

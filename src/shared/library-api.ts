@@ -40,6 +40,22 @@ export interface ReadingDocument {
   document: LibraryDocument;
   progress: Progress | null;
   bookmarks: Bookmark[];
+  preferences: ReaderPreferences;
+}
+
+export interface TranslationAnchor {
+  page: number;
+  id: string;
+}
+
+export interface ReaderPreferences {
+  mode: "original" | "bilingual";
+  navigation: boolean;
+  width: number;
+  synchronized: boolean;
+  fontSize: number;
+  anchor: TranslationAnchor | null;
+  sentencePanel: boolean;
 }
 
 export type ImportCandidate =
@@ -76,6 +92,8 @@ export const libraryApi = {
     desktopCommand<ReadingDocument>("open_document", { id }),
   saveProgress: (id: number, progress: Progress) =>
     desktopCommand<void>("save_reading_progress", { id, progress }),
+  savePreferences: (id: number, preferences: ReaderPreferences) =>
+    desktopCommand<void>("save_reader_preferences", { id, preferences }),
   addBookmark: (id: number, position: ReadingPosition, label: string) =>
     desktopCommand<Bookmark[]>("add_bookmark", { id, position, label }),
   deleteBookmark: (id: number, bookmark: number) =>

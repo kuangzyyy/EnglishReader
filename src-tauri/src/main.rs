@@ -64,6 +64,8 @@ fn main() {
             commands::rename_document,
             commands::delete_document,
             commands::save_reading_progress,
+            commands::save_reader_preferences,
+            commands::read_local_translation,
             commands::add_bookmark,
             commands::delete_bookmark,
             commands::get_thumbnail,

@@ -3,7 +3,7 @@ mod config;
 mod credentials;
 mod http;
 mod plan;
-mod store;
+pub(crate) mod store;
 
 use std::time::{Duration, Instant};
 

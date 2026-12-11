@@ -28,10 +28,12 @@ export async function sampleWorkingSet(pid: number) {
   return async () => {
     running = false;
     await sampler;
+    const end = await workingSet(pid);
     return {
       workingSetBaselineBytes: baseline,
-      workingSetPeakBytes: Math.max(...values),
-      workingSetSamples: values.length,
+      workingSetPeakBytes: Math.max(...values, end),
+      workingSetEndBytes: end,
+      workingSetSamples: values.length + 1,
     };
   };
 }
