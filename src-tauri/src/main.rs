@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod dictionary;
 mod error;
 mod logging;
 mod storage;
@@ -27,6 +28,9 @@ fn main() {
         .setup(|app| {
             let paths = AppPaths::new(app.path().app_local_data_dir()?);
             logging::init(&paths.logs);
+            app.manage(dictionary::Dictionary::new(
+                app.path().resource_dir()?.join("offline"),
+            ));
             app.manage(Storage::new(paths));
 
             let handle = app.handle().clone();
@@ -42,6 +46,9 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::storage_status,
+            dictionary::lookup_word,
+            dictionary::pronounce_word,
+            dictionary::word_double_click_ms,
             commands::parse_analysis,
             commands::export_analysis,
             commands::pick_documents,

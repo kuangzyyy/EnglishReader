@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  BookOpen,
   BookmarkPlus,
   ChevronLeft,
   ChevronRight,
@@ -21,16 +22,19 @@ function Tool({
   action,
   disabled,
   pressed,
+  id,
 }: {
   icon: LucideIcon;
   label: string;
   action: () => void;
   disabled?: boolean | undefined;
   pressed?: boolean | undefined;
+  id?: string;
 }) {
   return (
     <button
       type="button"
+      id={id}
       className="icon-button"
       title={label}
       aria-label={label}
@@ -53,6 +57,7 @@ interface ToolbarProps {
   rotate: () => void;
   bookmark: () => void;
   find: () => void;
+  dictionary: () => void;
   toggleLeft: () => void;
   toggleRight: () => void;
   focus: () => void;
@@ -186,6 +191,13 @@ export function ReaderToolbar(props: ToolbarProps) {
           label="搜索全文"
           disabled={!ready}
           action={props.find}
+        />
+        <Tool
+          id="reader-dictionary"
+          icon={BookOpen}
+          label="查词典"
+          action={props.dictionary}
+          disabled={!ready}
         />
         <Tool
           icon={BookmarkPlus}

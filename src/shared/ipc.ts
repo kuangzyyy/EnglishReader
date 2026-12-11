@@ -16,6 +16,9 @@ export type AppErrorCode =
   | "invalid_pdf"
   | "missing_document"
   | "invalid_document"
+  | "invalid_word"
+  | "dictionary_unavailable"
+  | "pronunciation_unavailable"
   | "internal";
 
 const errorMessages: Record<AppErrorCode, string> = {
@@ -29,6 +32,9 @@ const errorMessages: Record<AppErrorCode, string> = {
   invalid_pdf: "这个文件不是有效的 PDF，或文件已损坏。",
   missing_document: "找不到此文档或本地 PDF 副本。",
   invalid_document: "文档数据无效，请检查输入后重试。",
+  invalid_word: "请输入英文单词或词组。",
+  dictionary_unavailable: "随附的本地词典无法读取。",
+  pronunciation_unavailable: "选定口音的离线语音资源无法播放。",
   internal: "暂时无法读取本地存储状态，请重试。",
 };
 

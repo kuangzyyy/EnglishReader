@@ -23,6 +23,12 @@ pub enum AppError {
     MissingDocument,
     #[error("invalid document data")]
     InvalidDocument,
+    #[error("invalid dictionary input")]
+    InvalidWord,
+    #[error("dictionary resource failed: {0}")]
+    Dictionary(String),
+    #[error("pronunciation resource failed: {0}")]
+    Pronunciation(String),
     #[error("storage worker failed")]
     Internal,
 }
@@ -45,6 +51,9 @@ impl From<AppError> for CommandError {
             AppError::InvalidPdf => "invalid_pdf",
             AppError::MissingDocument => "missing_document",
             AppError::InvalidDocument => "invalid_document",
+            AppError::InvalidWord => "invalid_word",
+            AppError::Dictionary(_) => "dictionary_unavailable",
+            AppError::Pronunciation(_) => "pronunciation_unavailable",
             AppError::Internal => "internal",
         };
         Self { code }

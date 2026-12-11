@@ -26,6 +26,123 @@
   z-index: 3;
   overflow: hidden;
 }
+
+.dictionary-mark {
+  position: fixed;
+  pointer-events: none;
+  z-index: 11;
+  background: #6fb88858;
+  box-shadow: inset 0 -2px #2f8052b0;
+  border-radius: 2px;
+}
+.dictionary-popover {
+  position: fixed;
+  z-index: 12;
+  width: min(25rem, calc(100vw - 16px));
+  max-height: min(460px, calc(100vh - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 12px 34px #182f2350;
+  padding: 0.85rem 1rem;
+  font-size: 0.875rem;
+  user-select: text;
+}
+.dictionary-heading,
+.dictionary-form,
+.definition-entry header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.dictionary-heading {
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+.dictionary-heading h2 {
+  font-size: 1.15rem;
+  font-weight: 650;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.dictionary-heading p,
+.definition-source,
+.definition-match {
+  font-size: 0.75rem;
+  color: #466154;
+}
+.dictionary-form .field {
+  flex: 1;
+  min-width: 0;
+}
+.dictionary-form {
+  margin-bottom: 0.7rem;
+}
+.definition-entry {
+  padding-top: 0.65rem;
+  margin-top: 0.65rem;
+  border-top: 1px solid var(--color-line);
+}
+.definition-entry h3 {
+  font-size: 1.05rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.definition-entry h4 {
+  color: var(--color-accent);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+.definition-voices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block: 0.5rem;
+  gap: 0.35rem;
+}
+.definition-voices > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+.definition-voices span {
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.definition-voice.button {
+  min-height: 1.6rem;
+  padding: 0.12rem 0.42rem;
+  font-size: 0.75rem;
+}
+.definition-senses {
+  margin-top: 0.55rem;
+}
+.definition-senses ol {
+  list-style: decimal;
+  padding-inline-start: 1.35rem;
+  overflow-wrap: anywhere;
+}
+.definition-english {
+  display: block;
+  font-size: 0.78rem;
+  color: #466154;
+}
+.definition-forms {
+  margin-top: 0.55rem;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
+.definition-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  margin-top: 0.55rem;
+}
+.definition-suggestions p {
+  flex-basis: 100%;
+}
+.dictionary-popover footer {
+  margin-top: 0.75rem;
+}
 .analysis-overlay span {
   position: absolute;
   box-sizing: border-box;

@@ -6,6 +6,8 @@ test-results/
 src-tauri/target/
 src-tauri/gen/
 .tmp/
+resources/runtime/
+__pycache__/
 *.log
 *.sqlite*
 *.db

@@ -1,22 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { Viewer } from "../reader/viewer";
-import type { ScreenPoint } from "../reader/coordinates";
 import { desktopCommand, toAppError } from "../../shared/ipc";
 import { analysisApi } from "./api";
-import {
-  describe,
-  indexPage,
-  liveTextAt,
-  paragraphRange,
-  resolveIndexedText,
-} from "./lookup";
+import { indexPage, paragraphRange, resolveIndexedText } from "./lookup";
 import { regionsFor } from "./geometry";
 import type { PageIndex, Region } from "./types";
 import { useAnalysisStatus } from "./status";
+import { usePageHit } from "./usePageHit";
+import { useTextGestures } from "./text-gesture";
+import type { TextGesture } from "./text-gesture";
 
 type Mode = "word" | "sentence" | "paragraph" | "order";
-type Description = ReturnType<typeof describe>;
+type Description = NonNullable<ReturnType<typeof resolveIndexedText>>["item"];
 type Selection = {
   type: "word" | "sentence" | "paragraph";
   item: Description;
@@ -77,95 +73,34 @@ export function DebugPanel({
     [visible, page],
   );
 
-  useEffect(() => {
-    const root = scroll.current;
-    if (!root || !index) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let generation = 0;
-    let start: ScreenPoint | undefined;
-    function cancel() {
-      generation++;
-      clearTimeout(timer);
-    }
-    async function inspect(
-      point: ScreenPoint,
-      kind: "word" | "sentence",
-      request: number,
-    ) {
+  const findHit = usePageHit(id, page, viewer, true);
+  const inspect = useCallback(
+    (gesture: TextGesture) => {
       const started = performance.now();
-      const current = viewer.current;
-      const under = current?.pointAt(point);
-      if (!current || !under) {
-        if (request === generation) setSelection(null);
-        return;
-      }
-      const targetIndex =
-        under.page === page
-          ? index
-          : indexPage(await analysisApi.page(id, under.page), under.page);
-      if (!targetIndex || request !== generation) return;
-      const raw = targetIndex.pages.get(under.page);
-      const layer = current.textLayerFor(under.page);
-      const live = raw && layer ? liveTextAt(layer, raw, point) : undefined;
-      const hit = targetIndex.at(under.pdf, live);
-      const range =
-        kind === "word"
-          ? hit?.word
-          : hit?.paragraph.sentences.find(
-              (sentence) => sentence.id === hit.word.sentenceId,
-            );
-      setSelection(
-        hit && range
-          ? {
-              type: kind,
-              item: describe(hit.paragraph, range, targetIndex.pages),
-              elapsed: Math.round((performance.now() - started) * 1000) / 1000,
-              sample: ++hitCount.current,
-            }
-          : null,
-      );
-    }
-    function down(event: PointerEvent) {
-      cancel();
-      start = { x: event.clientX, y: event.clientY };
-    }
-    function debounced(event: MouseEvent) {
-      cancel();
-      if (
-        event.button ||
-        event.detail > 1 ||
-        (start &&
-          Math.hypot(start.x - event.clientX, start.y - event.clientY) > 5)
-      )
-        return;
-      const point = { x: event.clientX, y: event.clientY };
-      const request = generation;
-      timer = setTimeout(() => {
-        if (window.getSelection()?.isCollapsed !== false)
-          void inspect(point, "word", request).catch((error: unknown) =>
-            setMessage(toAppError(error).message),
+      void findHit(gesture.point).then(
+        (hit) => {
+          if (!gesture.current()) return;
+          const item = hit?.[gesture.mode];
+          setSelection(
+            item
+              ? {
+                  type: gesture.mode,
+                  item,
+                  elapsed:
+                    Math.round((performance.now() - started) * 1000) / 1000,
+                  sample: ++hitCount.current,
+                }
+              : null,
           );
-      }, 275);
-    }
-    function double(event: MouseEvent) {
-      cancel();
-      if (event.button) return;
-      void inspect(
-        { x: event.clientX, y: event.clientY },
-        "sentence",
-        generation,
-      ).catch((error: unknown) => setMessage(toAppError(error).message));
-    }
-    root.addEventListener("pointerdown", down);
-    root.addEventListener("click", debounced);
-    root.addEventListener("dblclick", double);
-    return () => {
-      cancel();
-      root.removeEventListener("pointerdown", down);
-      root.removeEventListener("click", debounced);
-      root.removeEventListener("dblclick", double);
-    };
-  }, [id, index, page, scroll, viewer]);
+        },
+        (error: unknown) => {
+          if (gesture.current()) setMessage(toAppError(error).message);
+        },
+      );
+    },
+    [findHit],
+  );
+  useTextGestures(scroll, Boolean(index), inspect);
 
   const marks = useMemo(() => {
     if (!visible || !index) return [];

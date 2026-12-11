@@ -1,6 +1,6 @@
 {
   "name": "englishreader",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -13,6 +13,7 @@
     "build": "pnpm typecheck && vite build",
     "desktop:dev": "tauri dev -- --locked",
     "desktop:build": "tauri build -- --locked",
+    "resources:prepare": "python resources/prepare.py",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "format": "prettier --write .",
@@ -21,7 +22,8 @@
     "test:e2e": "playwright test",
     "test:desktop": "playwright test --config playwright.desktop.config.ts",
     "test:windows": "playwright test --config playwright.windows.config.ts",
-    "test:analysis": "playwright test --config playwright.analysis.config.ts"
+    "test:analysis": "playwright test --config playwright.analysis.config.ts",
+    "test:dictionary": "playwright test --config playwright.dictionary.config.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

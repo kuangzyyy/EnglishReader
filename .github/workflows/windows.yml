@@ -20,6 +20,7 @@ jobs:
       - run: npm install --global pnpm@11.25.0
       - run: rustup toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
       - run: pnpm install --frozen-lockfile
+      - run: pnpm resources:prepare
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
@@ -37,4 +38,5 @@ jobs:
           if-no-files-found: error
           path: |
             src-tauri/target/release/englishreader.exe
+            src-tauri/target/release/offline/**
             src-tauri/target/release/bundle/nsis/*-setup.exe

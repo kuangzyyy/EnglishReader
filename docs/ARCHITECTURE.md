@@ -47,6 +47,10 @@ PDF.js Viewer 按视口优先调度页面，连续模式保留轻量页容器，
 
 迁移 `0003_analysis.sql` 新增 `analysis_jobs`、`analysis_pages`、`analysis_paragraphs`、`analysis_page_index`、`analysis_sentences` 和 `analysis_words`。页表保存原始文本、字形位置和版面证据，段落保存规范化内容与来源映射，句词表保存 ID、父记录及范围。通过文档版本、页关联和 ID 查询局部数据。删除文档时外键级联清理。解析器版本作为索引主键和 ID 的一部分，后续升级可保留旧版本供关联迁移。JSON 导出在 Rust 侧写入用户选择的目标。
 
+## 离线词典与发音
+
+阶段 3 的只读词典数据库、离线语音和许可证安装在应用旁的 `offline/`。用户书架 SQLite 仍为版本 3。词典使用独立的 SQLite 版本及索引，查询由 Rust 后台线程在只读连接上完成。页面点击和手动输入复用同一个查询 IPC 与释义组件。语音由带有固定英美音色枚举的本地程序生成，WebView 用 Blob 播放并在关闭词条或切换文档时释放。 [词典数据和发音细节](DICTIONARY.md)
+
 ## 界面规范
 
 `src/styles/index.css` 定义 Tailwind 主题令牌。背景使用 `#f6f5ef`，面板使用 `#fffefa`，正文使用 `#192b23`，强调使用 `#245742`，错误使用 `#902e33`。字体依次使用 Segoe UI Variable、微软雅黑 UI、微软雅黑及系统无衬线回退。间距采用 Tailwind 的 4 px 基础单位。导航、面板、空状态和按钮复用统一样式。导航提供键盘焦点与当前页状态，数据错误使用可被辅助技术识别的提示。

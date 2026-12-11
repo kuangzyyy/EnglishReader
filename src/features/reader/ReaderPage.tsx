@@ -12,6 +12,7 @@ import type { SideTab } from "./ReaderSidebar";
 import { ReaderToolbar } from "./ReaderToolbar";
 import { createViewer } from "./viewer";
 import { DebugPanel } from "../analysis/DebugPanel";
+import { DictionaryLayer } from "../dictionary/DictionaryLayer";
 import type { FindState, OutlineNode, Viewer } from "./viewer";
 import "pdfjs-dist/web/pdf_viewer.css";
 
@@ -93,11 +94,13 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
   const [focused, setFocused] = useState(false);
   const [ready, setReady] = useState(false);
   const [debug, setDebug] = useState(false);
+  const [dictionary, setDictionary] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [scanPage, setScanPage] = useState<number>();
   const [search, setSearch] = useState("");
   const [matches, setMatches] = useState(emptyMatches);
+  const closeDictionary = useCallback(() => setDictionary(false), []);
 
   const flush = useCallback(() => {
     clearTimeout(saveTimer.current);
@@ -354,6 +357,7 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
         rotate={() => viewer.current?.rotate()}
         bookmark={bookmark}
         find={find}
+        dictionary={() => setDictionary(true)}
         toggleLeft={() => {
           setFocused(false);
           setLeft((value) => focused || !value);
@@ -417,6 +421,24 @@ function DocumentSession({ record }: { record: ReadingDocument }) {
               scroll={container}
               scale={progress.scale}
               rotation={progress.rotation}
+            />
+          )}
+          {ready && (
+            <DictionaryLayer
+              key={
+                progress.scale +
+                ":" +
+                progress.rotation +
+                ":" +
+                progress.readingMode
+              }
+              id={id}
+              page={page}
+              viewer={viewer}
+              scroll={container}
+              clickEnabled={!debug}
+              manual={dictionary}
+              onManualClose={closeDictionary}
             />
           )}
           {error ? (
