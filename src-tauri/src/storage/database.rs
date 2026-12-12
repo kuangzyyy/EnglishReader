@@ -11,6 +11,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0004_translation.sql"),
     include_str!("../../migrations/0005_reader_preferences.sql"),
     include_str!("../../migrations/0006_companion.sql"),
+    include_str!("../../migrations/0007_vocabulary.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
@@ -64,7 +65,7 @@ mod tests {
         drop(connection);
 
         let connection = open(&path).unwrap();
-        assert_eq!(version(&connection).unwrap(), 6);
+        assert_eq!(version(&connection).unwrap(), 7);
         let value: String = connection
             .query_row(
                 "SELECT value FROM app_metadata WHERE key = ?1",
@@ -99,15 +100,53 @@ mod tests {
     #[test]
     fn rejects_newer_schemas_without_resetting_version() {
         let mut connection = Connection::open_in_memory().unwrap();
-        connection.pragma_update(None, "user_version", 7).unwrap();
+        connection.pragma_update(None, "user_version", 8).unwrap();
         assert!(matches!(
             migrate(&mut connection, MIGRATIONS),
             Err(AppError::DatabaseTooNew {
-                found: 7,
-                supported: 6
+                found: 8,
+                supported: 7
             })
         ));
-        assert_eq!(version(&connection).unwrap(), 7);
+        assert_eq!(version(&connection).unwrap(), 8);
+    }
+
+    #[test]
+    fn vocabulary_upgrade_preserves_documents_and_favorites_outlive_documents() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut db, &MIGRATIONS[..6]).unwrap();
+        let hash = "d".repeat(64);
+        db.execute(
+            "INSERT INTO documents(id,sha256,local_path,file_name,title,page_count,byte_size)
+             VALUES(1,?1,?1||'.pdf','example.pdf','Example',1,512)",
+            [&hash],
+        )
+        .unwrap();
+        migrate(&mut db, MIGRATIONS).unwrap();
+        let title: String = db
+            .query_row("SELECT title FROM documents WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(title, "Example");
+        db.execute(
+            "INSERT INTO word_favorites(query_key,display) VALUES('run','run')",
+            [],
+        )
+        .unwrap();
+        assert!(
+            db.execute(
+                "INSERT INTO word_favorites(query_key,display) VALUES('run','run')",
+                []
+            )
+            .is_err()
+        );
+        db.execute("DELETE FROM documents WHERE id=1", []).unwrap();
+        let favorites: u32 = db
+            .query_row("SELECT count(*) FROM word_favorites", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(favorites, 1);
     }
 
     #[test]
@@ -123,7 +162,7 @@ mod tests {
         .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 6);
+        assert_eq!(version(&db).unwrap(), 7);
         assert_eq!(
             db.query_row(
                 "SELECT value FROM app_metadata WHERE key='legacy_probe'",
@@ -159,7 +198,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        assert_eq!(version(&db).unwrap(), 6);
+        assert_eq!(version(&db).unwrap(), 7);
         let existing: (u32, f64, u32) = db
             .query_row(
                 "SELECT page,scale,rotation FROM reading_progress WHERE document_id=1",
@@ -196,7 +235,7 @@ mod tests {
             .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 6);
+        assert_eq!(version(&db).unwrap(), 7);
         db.execute(
             "INSERT INTO chat_threads(id,document_id,title) VALUES(1,1,'chat')",
             [],

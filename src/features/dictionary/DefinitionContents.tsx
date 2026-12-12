@@ -23,6 +23,7 @@ const positions: Record<string, string> = {
   suffix: "后缀",
   particle: "小品词",
 };
+export const positionLabel = (pos: string) => positions[pos] ?? "词性未注明";
 const matchLabels = {
   exact: "精确词条",
   attested: "词典原形",
@@ -108,7 +109,7 @@ function DictionaryEntry({
       {!primary && <PronunciationControls entry={entry} speech={speech} />}
       {[...byPosition].map(([pos, senses]) => (
         <div key={pos} className="definition-senses">
-          <h4>{positions[pos] ?? "词性未注明"}</h4>
+          <h4>{positionLabel(pos)}</h4>
           <ol>
             {senses.map((sense) => (
               <li

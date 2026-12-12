@@ -7,6 +7,7 @@ mod error;
 mod logging;
 mod storage;
 mod translation;
+mod vocabulary;
 
 use storage::{AppPaths, Storage, imports::Imports};
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
@@ -16,7 +17,11 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Imports::default())
         .manage(companion::Runs::default())
+        .manage(vocabulary::Preview::default())
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                window.state::<vocabulary::Preview>().closed(window.label());
+            }
             if window.label() == "main"
                 && let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event
             {
@@ -54,6 +59,9 @@ fn main() {
             companion::companion_local,
             companion::companion_start,
             companion::companion_stop,
+            vocabulary::vocabulary_request,
+            vocabulary::print::vocabulary_preview,
+            vocabulary::print::vocabulary_print,
             dictionary::lookup_word,
             dictionary::pronounce_word,
             dictionary::word_double_click_ms,

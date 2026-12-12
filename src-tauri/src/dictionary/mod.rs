@@ -2,6 +2,7 @@ mod morphology;
 mod speech;
 
 use crate::error::{AppError, CommandError};
+pub(crate) use morphology::normalize;
 use rusqlite::{Connection, OpenFlags, params};
 use serde::Serialize;
 use std::{collections::HashSet, path::PathBuf, sync::Mutex, time::Instant};
@@ -29,6 +30,13 @@ pub struct Lookup {
     suggestions: Vec<String>,
     open_ms: Option<f64>,
     query_ms: f64,
+    favorite_choices: Vec<FavoriteChoice>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct FavoriteChoice {
+    key: String,
+    display: String,
 }
 
 #[derive(Serialize)]
@@ -71,6 +79,10 @@ impl Dictionary {
         }
     }
 
+    pub(crate) fn path(&self) -> PathBuf {
+        self.root.join("dictionary.sqlite3")
+    }
+
     pub fn find(&self, text: &str) -> Result<Lookup, AppError> {
         let normalized = morphology::normalize(text).ok_or(AppError::InvalidWord)?;
         let mut slot = self.connection.lock().map_err(|_| AppError::Internal)?;
@@ -97,14 +109,78 @@ impl Dictionary {
         let began = Instant::now();
         let (entries, suggestions) =
             search(db, &normalized, text.trim()).map_err(dictionary_error)?;
+        let favorite_choices = favorite_choices(&normalized, text.trim(), &entries);
         Ok(Lookup {
             normalized,
             entries,
             suggestions,
             open_ms,
             query_ms: millis(began),
+            favorite_choices,
         })
     }
+}
+
+fn favorite_choices(key: &str, original: &str, entries: &[Entry]) -> Vec<FavoriteChoice> {
+    let irregular = morphology::irregular(key);
+    let mut candidates: Vec<_> = entries
+        .iter()
+        .filter(|entry| {
+            normalize(&entry.headword).is_some_and(|lemma| irregular.contains(&lemma.as_str()))
+        })
+        .collect();
+    if candidates.is_empty() {
+        let derived: Vec<_> = entries
+            .iter()
+            .filter(|entry| !matches!(entry.matched, Match::Exact))
+            .collect();
+        // WordNet and its bilingual pairs distinguish current lemmas from historical forms.
+        candidates = derived
+            .iter()
+            .copied()
+            .filter(|entry| {
+                entry
+                    .senses
+                    .iter()
+                    .any(|sense| matches!(sense.source.as_str(), "cow" | "wordnet"))
+            })
+            .collect();
+        if candidates.is_empty() {
+            candidates.extend(
+                derived
+                    .into_iter()
+                    .filter(|entry| matches!(entry.matched, Match::Attested | Match::Irregular)),
+            );
+        }
+    }
+    if candidates.is_empty() {
+        candidates.extend(
+            entries
+                .iter()
+                .filter(|entry| matches!(entry.matched, Match::Exact)),
+        );
+    }
+    if candidates.is_empty() {
+        candidates.extend(entries);
+    }
+    let mut seen = HashSet::new();
+    let mut choices: Vec<_> = candidates
+        .into_iter()
+        .filter_map(|entry| {
+            let key = normalize(&entry.headword)?;
+            seen.insert(key.clone()).then(|| FavoriteChoice {
+                key,
+                display: entry.headword.clone(),
+            })
+        })
+        .collect();
+    if choices.is_empty() {
+        choices.push(FavoriteChoice {
+            key: key.to_owned(),
+            display: original.split_whitespace().collect::<Vec<_>>().join(" "),
+        });
+    }
+    choices
 }
 
 fn dictionary_error(error: rusqlite::Error) -> AppError {
@@ -296,6 +372,38 @@ mod tests {
 
     fn resource_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../resources/runtime")
+    }
+
+    #[test]
+    fn favorites_prefer_attested_lemmas_and_offer_independent_headwords() {
+        let dictionary = Dictionary::new(resource_root());
+        for (term, preferred) in [
+            ("running", "run"),
+            ("studies", "study"),
+            ("children", "child"),
+            ("went", "go"),
+        ] {
+            let lookup = dictionary.find(term).unwrap();
+            let keys: Vec<_> = lookup
+                .favorite_choices
+                .iter()
+                .map(|word| word.key.as_str())
+                .collect();
+            assert_eq!(keys, [preferred]);
+        }
+        for (term, expected) in [("leaves", ["leaf", "leave"]), ("saw", ["saw", "see"])] {
+            let lookup = dictionary.find(term).unwrap();
+            let mut keys: Vec<_> = lookup
+                .favorite_choices
+                .iter()
+                .map(|word| word.key.as_str())
+                .collect();
+            keys.sort_unstable();
+            assert_eq!(keys, expected);
+        }
+        let missing = dictionary.find("Zoxerquv").unwrap();
+        assert_eq!(missing.favorite_choices[0].key, "zoxerquv");
+        assert_eq!(missing.favorite_choices[0].display, "Zoxerquv");
     }
 
     #[test]

@@ -69,6 +69,14 @@ PDF.js Viewer 按视口优先调度页面，连续模式保留轻量页容器，
 
 `0006_companion.sql` 新增 `chat_threads`、`chat_turns` 和 `chat_answers`。会话属于单一文档，用户问题及引用快照事务性写入，每次再生成拥有独立回答行。增量阶段保存可恢复的内容，启动把未确认结束的旧回答标记为失败。删除文档通过外键清理对话。
 
+## 本地生词本与导出
+
+`0007_vocabulary.sql` 新增 `word_favorites`，保存 `id`、唯一 `query_key`、`display` 和 Unix 秒 `saved_at`。收藏独立于文档。界面按查询键同步星标。现有词典查询提供较可靠的原形候选，多个候选由用户选定。
+
+`src-tauri/src/vocabulary/` 在固定的只读词典路径上查询当前词性、中文释义、音标及词形。收藏表使用唯一查询键和按时间排列的索引。筛选采用参数化 SQL，主列表每页请求 24 条，跨页选择只读取 ID。导出使用同一查询，从本地词典构建快照，并在后台写入用户通过原生保存窗口选定的文件。
+
+`src/features/vocabulary/` 提供列表、共享星标和独立 A4 预览窗口。CSV 使用 UTF-8 BOM，电子表格由锁定的 `rust_xlsxwriter` 写入，所有数据单元格为文本。打印窗口复用 A4 排版，通过 WebView2 打印预览、系统打印或 PDF 接口输出。 [使用及授权说明](VOCABULARY.md)
+
 ## 界面规范
 
 `src/styles/index.css` 定义 Tailwind 主题令牌。背景使用 `#f6f5ef`，面板使用 `#fffefa`，正文使用 `#192b23`，强调使用 `#245742`，错误使用 `#902e33`。字体依次使用 Segoe UI Variable、微软雅黑 UI、微软雅黑及系统无衬线回退。间距采用 Tailwind 的 4 px 基础单位。导航、面板、空状态和按钮复用统一样式。导航提供键盘焦点与当前页状态，数据错误使用可被辅助技术识别的提示。

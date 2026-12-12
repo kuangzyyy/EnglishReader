@@ -19,6 +19,10 @@ export type AppErrorCode =
   | "invalid_word"
   | "dictionary_unavailable"
   | "pronunciation_unavailable"
+  | "vocabulary_export"
+  | "vocabulary_print"
+  | "vocabulary_empty"
+  | "vocabulary_preview_open"
   | keyof typeof aiErrors
   | "internal";
 
@@ -75,6 +79,10 @@ const errorMessages: Record<AppErrorCode, string> = {
   invalid_word: "请输入英文单词或词组。",
   dictionary_unavailable: "随附的本地词典无法读取。",
   pronunciation_unavailable: "选定口音的离线语音资源无法播放。",
+  vocabulary_export: "无法导出生词表，请检查保存位置后重试。",
+  vocabulary_print: "无法完成打印或 PDF 保存，请检查打印设置后重试。",
+  vocabulary_empty: "所选范围暂无生词。",
+  vocabulary_preview_open: "请先关闭已打开的生词表打印预览。",
   internal: "暂时无法读取本地存储状态，请重试。",
 };
 

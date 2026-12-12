@@ -22,6 +22,7 @@ import type { Lookup } from "./service";
 import { useSpeech } from "./speech";
 import { translationApi } from "../translation/api";
 import type { Description } from "../reader/reading-translation";
+import { FavoriteControl } from "../vocabulary/FavoriteControl";
 
 type Hit = NonNullable<Awaited<ReturnType<ReturnType<typeof usePageHit>>>>;
 type Picked = Hit & {
@@ -273,6 +274,12 @@ export function DictionaryLayer({
             )}
           </div>
           <div className="flex items-center gap-1">
+            {request?.result && (
+              <FavoriteControl
+                key={request.started}
+                choices={request.result.favoriteChoices}
+              />
+            )}
             {picked && onQuote && (
               <button
                 type="button"

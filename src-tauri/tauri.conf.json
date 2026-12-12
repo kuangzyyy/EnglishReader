@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "EnglishReader",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "identifier": "io.github.englishreader.desktop",
   "build": {
     "beforeDevCommand": "pnpm resources:prepare && pnpm dev",
@@ -28,7 +28,8 @@
     "active": true,
     "targets": ["nsis"],
     "resources": {
-      "../resources/runtime/": "offline/"
+      "../resources/runtime/": "offline/",
+      "../resources/export-licenses/": "offline/export-licenses/"
     },
     "icon": ["icons/icon.ico"],
     "licenseFile": "../LICENSE",

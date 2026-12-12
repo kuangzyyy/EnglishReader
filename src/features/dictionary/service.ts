@@ -21,10 +21,16 @@ export interface Entry {
 
 export interface Lookup {
   normalized: string;
+  favoriteChoices: FavoriteChoice[];
   entries: Entry[];
   suggestions: string[];
   openMs: number | null;
   queryMs: number;
+}
+
+export interface FavoriteChoice {
+  key: string;
+  display: string;
 }
 
 export const dictionaryApi = {

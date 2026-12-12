@@ -1,0 +1,220 @@
+@reference "./index.css";
+
+.favorite-control {
+  position: relative;
+}
+
+.favorite-choices {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  width: max-content;
+  max-width: 18rem;
+  max-height: 12rem;
+  gap: 4px;
+  overflow: auto;
+  padding: 6px;
+}
+
+.favorite-error {
+  max-width: 12rem;
+  color: var(--color-error);
+  font-size: 0.8rem;
+}
+
+.vocabulary {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.vocabulary-toolbar,
+.vocabulary-form,
+.vocabulary-selection,
+.vocabulary-pagination,
+.vocabulary-voices,
+.vocabulary-voices > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.vocabulary-toolbar input {
+  flex: 1 1 13rem;
+}
+
+.vocabulary-form,
+.vocabulary-empty {
+  padding: 0.75rem;
+}
+
+.vocabulary-selection,
+.vocabulary-pagination,
+.vocabulary-voices,
+.vocabulary-empty {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.vocabulary-list {
+  border-block: 1px solid var(--color-line);
+}
+
+.vocabulary-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.75rem;
+  padding: 0.8rem 0.4rem;
+}
+
+.vocabulary-row + .vocabulary-row {
+  border-top: 1px solid var(--color-line);
+}
+
+.vocabulary-row > input {
+  margin-top: 0.48rem;
+}
+
+.vocabulary input[type="checkbox"] {
+  accent-color: var(--color-accent);
+}
+
+.vocabulary-word {
+  display: grid;
+  gap: 0.38rem;
+  overflow-wrap: anywhere;
+}
+
+.vocabulary-word h2 {
+  font-size: 1.16rem;
+  font-weight: 650;
+}
+
+.vocabulary-voices .button {
+  min-height: 1.7rem;
+  padding: 0.1rem 0.38rem;
+}
+
+.vocabulary-meanings {
+  padding-inline-start: 1.4rem;
+  list-style: decimal;
+}
+
+.vocabulary-meanings li + li {
+  margin-top: 0.25rem;
+}
+
+.vocabulary-pagination {
+  justify-content: flex-end;
+}
+
+.vocabulary-print {
+  height: 100dvh;
+  overflow: auto;
+}
+
+.print-tools {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+
+.print-paper {
+  box-sizing: border-box;
+  width: min(210mm, calc(100% - 2rem));
+  min-height: 297mm;
+  margin: 1rem auto;
+  padding: 12mm;
+  color: #171717;
+  background: white;
+  font:
+    10pt/1.5 "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    "Segoe UI",
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.print-paper h1 {
+  margin: 0 0 0.5em;
+  font-size: 20pt;
+}
+
+.print-paper h2 {
+  font-size: 13pt;
+}
+
+.print-table {
+  margin: 0.9em 0;
+  border-top: 1px solid #aaa;
+  border-inline: 1px solid #aaa;
+}
+
+.print-grid {
+  display: grid;
+  grid-template-columns: 29% minmax(0, 1fr);
+}
+
+.print-grid > * {
+  min-width: 0;
+  padding: 0.45em 0.55em;
+  border-bottom: 1px solid #aaa;
+  white-space: pre-wrap;
+}
+
+.print-grid > :first-child {
+  border-inline-end: 1px solid #aaa;
+}
+
+.print-heading {
+  break-after: avoid;
+}
+
+.print-attributions {
+  margin-top: 0.5em;
+  color: #444;
+  font-size: 8pt;
+}
+
+.print-notices p {
+  margin-block: 0.5em;
+  white-space: pre-wrap;
+}
+
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  html:has(.vocabulary-print),
+  body:has(.vocabulary-print),
+  body:has(.vocabulary-print) #root,
+  .vocabulary-print {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+    background: white;
+  }
+
+  .print-tools {
+    display: none;
+  }
+
+  .print-paper {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+}
