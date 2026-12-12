@@ -1,8 +1,10 @@
 pub(crate) mod client;
 pub(crate) mod config;
 mod credentials;
+mod fidelity;
 pub(crate) mod http;
-mod plan;
+mod literal;
+pub(crate) mod plan;
 pub(crate) mod store;
 
 use std::time::{Duration, Instant};
@@ -40,11 +42,6 @@ pub enum Request {
         job: i64,
         operation: store::Action,
     },
-    Cached {
-        document: i64,
-        target: String,
-        kind: String,
-    },
 }
 
 #[tauri::command]
@@ -72,6 +69,7 @@ fn dispatch(app: &AppHandle, request: Request) -> Result<Value, AppError> {
             } else { "Follow the user's simple response instruction." },
             "Reply with the exact phrase: 连接正常",
             128,
+            false,
         )
         .map_err(|error| AppError::Ai(error.code))?;
         return reply
@@ -105,11 +103,6 @@ fn dispatch(app: &AppHandle, request: Request) -> Result<Value, AppError> {
             store::control(db, job, operation)?;
             Ok(Value::Null)
         }
-        Request::Cached {
-            document,
-            target,
-            kind,
-        } => Ok(json!(store::cached(db, document, &target, &kind)?)),
         Request::Test { .. } => unreachable!(),
     })
 }
@@ -144,6 +137,7 @@ pub fn launch(app: AppHandle) {
                             &batch.system,
                             &batch.content,
                             batch.output_limit,
+                            batch.plain,
                         );
                         let elapsed = began.elapsed().as_millis() as u64;
                         loop {

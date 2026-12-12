@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::{
     error::AppError,
-    translation::store::{cached, sentence_with_source},
+    translation::{plan::sentence_text, store::sentence_with_source},
 };
 
 use super::{Storage, analysis::VERSION};
@@ -234,7 +234,9 @@ pub fn read(storage: &Storage, request: Request) -> Result<Value, AppError> {
     storage.with_connection(|db| match request {
         Request::Page { document, page } => packet(db, document, page),
         Request::Sentence { document, id } => {
-            let value = cached(db, document, &id, "sentence")?;
+            let value = sentence_text(db, document, &id)?
+                .map(|source| sentence_with_source(db, document, &id, &source))
+                .transpose()?.flatten();
             Ok(json!({"translation":value,"chapter":chapter(db,document,&id)?,
                 "previous":adjacent(db,document,&id,false)?,"next":adjacent(db,document,&id,true)?}))
         }

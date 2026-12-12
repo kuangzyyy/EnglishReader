@@ -39,6 +39,7 @@ const aiErrors = {
   ai_tls: "无法验证服务商的 TLS 证书，请检查域名、证书和系统时间。",
   ai_server: "服务商暂时无法处理请求。",
   ai_context: "模型上下文或输出限制过小，请检查高级参数。",
+  ai_sensitive: "文档文本包含当前 API 密钥。请移除文档中的密钥后再试。",
   ai_provider: "服务商拒绝了请求，请检查模型及 Chat Completions 兼容性。",
   ai_redirect: "服务地址返回跳转，请直接填写最终的 API 地址。",
   ai_structure: "返回内容不完整或格式不符。已验证的条目会保留。",
@@ -53,6 +54,7 @@ const aiErrors = {
   chat_busy: "还有回答正在生成，请停止或等待当前请求。",
   chat_context:
     "问题和引用超出模型的上下文限制。请减少引用、关闭补充上下文或调整模型设置。",
+  chat_budget: "本次请求可能超出会话预算。可在 AI 服务的高级参数中调整预算。",
   chat_response: "回答中断或响应格式不完整，已收到的内容仍可查看。",
   chat_length: "模型提前结束了输出，请调整问题或模型输出限制后重试。",
   chat_secret: "内容包含当前 API 密钥。请移除密钥后再发送。",

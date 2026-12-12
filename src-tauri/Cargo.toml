@@ -1,6 +1,6 @@
 [package]
 name = "englishreader"
-version = "0.8.0"
+version = "0.9.0"
 description = "EnglishReader Windows desktop application"
 edition = "2024"
 license = "MIT"
@@ -9,6 +9,7 @@ license = "MIT"
 tauri-build = { version = "=2.8.0", features = [] }
 
 [dependencies]
+lopdf = { version = "=0.48.0", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 rust_xlsxwriter = "=0.105.0"
 serde = { version = "=1.0.230", features = ["derive", "rc"] }

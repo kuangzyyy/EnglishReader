@@ -61,10 +61,14 @@ pub fn user_message(question: &str, citations: &[Citation]) -> Value {
     let citations: Vec<_> = citations
         .iter()
         .map(|citation| {
+            let context = citation
+                .context
+                .as_deref()
+                .filter(|text| text.trim() != citation.text.trim());
             json!({
                 "documentTitle":citation.document_title,"pageFrom":citation.page_from,
                 "pageTo":citation.page_to,"text":citation.text,
-                "context":citation.context,"translation":citation.translation
+                "context":context,"translation":citation.translation
             })
         })
         .collect();
@@ -72,9 +76,12 @@ pub fn user_message(question: &str, citations: &[Citation]) -> Value {
     json!({"role":"user","content":value.to_string()})
 }
 
-fn budget_for(message: &Value) -> usize {
-    // Conservative estimate with overhead for each provider's message envelope.
-    message["content"].as_str().map_or(0, str::len) + 12
+fn budget_for(message: &Value) -> u64 {
+    crate::translation::plan::input_tokens(message["content"].as_str().unwrap_or_default())
+}
+
+pub fn estimated_input(messages: &[Value]) -> u64 {
+    messages.iter().map(budget_for).sum::<u64>() + 32
 }
 
 pub fn compose(
@@ -83,15 +90,23 @@ pub fn compose(
     recent: impl IntoIterator<Item = [Value; 2]>,
 ) -> Result<Vec<Value>, AppError> {
     let system = json!({"role":"system","content": PROMPT});
-    let budget = profile.context_tokens.saturating_sub(profile.output_tokens) as usize;
-    let mut size = budget_for(&system) + budget_for(&current) + 32;
-    if size > budget {
+    let maximum = u64::from(profile.context_tokens.saturating_sub(profile.output_tokens));
+    let required = budget_for(&system) + budget_for(&current) + 32;
+    if required > maximum {
         return Err(AppError::Ai("chat_context"));
     }
+    let target = u64::from(profile.chat_input_tokens.unwrap_or(4096));
+    let history_budget = u64::from(profile.chat_history_tokens.unwrap_or(2048));
+    let budget = maximum.min(if required > target {
+        required + history_budget
+    } else {
+        target
+    });
     let mut history = Vec::new();
+    let mut carried = 0;
     for pair in recent {
-        size += pair.iter().map(budget_for).sum::<usize>();
-        if size > budget {
+        carried += pair.iter().map(budget_for).sum::<u64>();
+        if carried > history_budget || required + carried > budget {
             break;
         }
         history.push(pair);
@@ -111,9 +126,20 @@ mod tests {
         let profile = Profile {
             context_tokens: 2600,
             output_tokens: 512,
+            chat_history_tokens: Some(256),
             ..Profile::default()
         };
-        let current = user_message("继续", &[]);
+        let quote = Citation {
+            text: "The entire explicit quotation.".repeat(12),
+            page_from: 1,
+            page_to: 2,
+            pdf_x: None,
+            pdf_y: None,
+            document_title: "Example".to_owned(),
+            context: None,
+            translation: None,
+        };
+        let current = user_message("继续", std::slice::from_ref(&quote));
         let history = [
             [
                 user_message("最近的问题", &[]),
@@ -126,8 +152,11 @@ mod tests {
         ];
         let result = compose(&profile, current.clone(), history).unwrap();
         assert_eq!(result.len(), 4);
+        assert_eq!(result[2]["content"], "recent");
         assert_eq!(result.last(), Some(&current));
-        let too_long = user_message(&"a".repeat(3000), &[]);
+        let user: Value = serde_json::from_str(result[3]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(user["citations"][0]["text"], quote.text);
+        let too_long = user_message(&"a".repeat(9000), &[]);
         assert!(matches!(
             compose(&profile, too_long, []),
             Err(AppError::Ai("chat_context"))

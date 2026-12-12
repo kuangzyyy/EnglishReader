@@ -63,6 +63,7 @@ struct Sense {
 struct Pronunciation {
     accent: String,
     ipa: String,
+    source: String,
 }
 
 #[derive(Serialize)]
@@ -97,7 +98,7 @@ impl Dictionary {
             let version: u32 = db
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .map_err(dictionary_error)?;
-            if version != 1 {
+            if version != 2 {
                 return Err(AppError::Dictionary(format!(
                     "unsupported resource version {version}"
                 )));
@@ -281,13 +282,14 @@ fn entry(
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut query = db.prepare_cached(
-        "SELECT accent,ipa FROM pronunciations WHERE entry_id=?1 ORDER BY accent,ordinal",
+        "SELECT accent,ipa,source FROM pronunciations WHERE entry_id=?1 ORDER BY accent,ordinal",
     )?;
     let pronunciations = query
         .query_map([id], |row| {
             Ok(Pronunciation {
                 accent: row.get(0)?,
                 ipa: row.get(1)?,
+                source: row.get(2)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;

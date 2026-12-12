@@ -16,3 +16,9 @@ SQLite 的来源字段保留每条释义的出处。词典使用公开的文本�
 eSpeak NG 1.52.0（4870adf）由 eSpeak NG 贡献者提供，按 GPL-3.0-or-later 分发。它是由应用启动的独立程序。两个附带音色使用上游的 en-gb 和 en-us 规则、发音字典及共享的合成数据。界面把发音标记为合成语音。没有随附真人录音或外部语音模型。
 
 随安装包提供 eSpeak NG 对应源码归档、编译脚本及上游 COPYING、COPYING.APACHE、COPYING.BSD2 和 COPYING.UCD。本项目用 VS 2022 的 x64 生成器静态链接 C 运行库，关闭 MBROLA、外部音频后端、libsonic 及异步合成。只从同一版本的官方 MSI 提取上述英语规则和通用语音数据。MSI 的 COM/SAPI 安装项及额外语种音色不随应用提供。 [eSpeak NG 版本及源码](https://github.com/espeak-ng/espeak-ng/releases/tag/1.52.0) · [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html)
+
+# 阶段 8 新增发音来源
+
+Carnegie Mellon Pronouncing Dictionary 的词条固定在提交 `74790861f652b15e4ac49015a90074ad62a27690`，保留词典原有音素和重音，按音素表转写为美式 IPA，界面标记「CMUdict 转写」。Carnegie Mellon University 1993–2015 的原始许可随包放在 `offline/licenses/cmudict-LICENSE.txt`。 [CMUdict 原始许可](https://github.com/cmusphinx/cmudict/blob/74790861f652b15e4ac49015a90074ad62a27690/LICENSE)
+
+英式词典音标仍取自明确标注的维基词典条目。部分没有原始英式音标的常规拼写由随包 eSpeak NG 生成，保留标签「算法生成」。涉及多个发音的词尽量保留原词典变体。 [eSpeak NG](https://github.com/espeak-ng/espeak-ng)

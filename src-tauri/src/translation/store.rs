@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    client::{Completion, Failure, PROMPT, PROMPT_VERSION, REPAIR},
+    client::{Completion, Failure, PROMPT, PROMPT_VERSION, REPAIR, SINGLE, SINGLE_REQUEST},
     config::{self, Profile},
+    fidelity, literal,
     plan::{self, Estimate, Material, Scope},
 };
 
@@ -27,13 +28,29 @@ fn json_save<T: Serialize>(value: &T) -> Result<String, AppError> {
 
 pub fn estimate(db: &Connection, doc: i64) -> Result<Value, AppError> {
     let profile = config::active(db)?.ok_or(AppError::Ai("ai_config"))?;
-    let data = plan::load(db, doc, &profile)?;
-    let numbers = plan::estimate(&profile, doc, &data);
+    let data = pending_plan(db, doc)?;
+    let numbers = plan::estimate(&profile, &data);
     let version = config::hash(&json_save(&profile)?);
     Ok(
         json!({"scope":data.scope,"estimate":numbers,"baseUrl":profile.base_url,"model":profile.model,
         "profileId":version,"priceConfigured":profile.cost(0,0).is_some()}),
     )
+}
+
+fn pending_plan(db: &Connection, document: i64) -> Result<plan::Plan, AppError> {
+    let mut data = plan::load(db, document)?;
+    if !db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM translation_jobs WHERE document_id=?1 AND document_hash=?2 AND parser_version=?3)",
+        params![document,data.fingerprint,VERSION], |row| row.get::<_,bool>(0),
+    )? {
+        return Ok(data);
+    }
+    for target in &mut data.targets {
+        if let Some(previous) = cached_with_hash(db, document, &target.key, &target.hash, true)? {
+            target.preserved = Some(previous);
+        }
+    }
+    Ok(data)
 }
 
 #[derive(Deserialize)]
@@ -78,13 +95,13 @@ pub fn start(db: &mut Connection, request: Start) -> Result<i64, AppError> {
         && (!request.replace
             || matches!(
                 state.as_str(),
-                "queued" | "running" | "paused" | "retry" | "budget"
+                "queued" | "running" | "paused" | "retry" | "budget" | "complete"
             ))
     {
         return Ok(id);
     }
-    let data = plan::load(&tx, request.document, &profile)?;
-    let estimate = plan::estimate(&profile, request.document, &data);
+    let data = pending_plan(&tx, request.document)?;
+    let estimate = plan::estimate(&profile, &data);
     tx.execute("INSERT INTO translation_jobs(document_id,document_hash,parser_version,prompt_version,profile_id,state,scope,estimate,token_limit,cost_limit) \
         VALUES(?1,?2,?3,?4,?5,'queued',?6,?7,?8,?9)", params![
         request.document,data.fingerprint,VERSION,PROMPT_VERSION,profile_id,json_save(&data.scope)?,
@@ -101,7 +118,7 @@ pub fn start(db: &mut Connection, request: Start) -> Result<i64, AppError> {
             source.execute(params![
                 job,
                 target.key,
-                target.kind,
+                "sentence",
                 target.hash,
                 data.fingerprint,
                 target.parts.len() as i64
@@ -139,7 +156,6 @@ struct Unit {
     id: i64,
     key: String,
     part: i64,
-    kind: String,
     attempt: u32,
     material: Material,
 }
@@ -152,6 +168,7 @@ pub struct Batch {
     pub content: String,
     pub system: String,
     pub output_limit: u32,
+    pub plain: bool,
     units: Vec<Unit>,
 }
 
@@ -162,6 +179,10 @@ fn refresh(db: &Connection, job: i64) -> Result<(), AppError> {
         WHEN EXISTS(SELECT 1 FROM translation_units u WHERE u.job_id=j.id AND state='pending' AND retry_at<=unixepoch()) THEN 'queued'
         WHEN EXISTS(SELECT 1 FROM translation_units u WHERE u.job_id=j.id AND state='pending') THEN 'retry'
         WHEN EXISTS(SELECT 1 FROM translation_units u WHERE u.job_id=j.id AND state='failed') THEN 'failed'
+        WHEN json_extract(scope,'$.sentences')<>(SELECT count(*) FROM translation_sources s WHERE s.job_id=j.id)
+          OR EXISTS(SELECT 1 FROM translation_sources s WHERE s.job_id=j.id AND s.parts<>
+            (SELECT count(*) FROM translation_units u WHERE u.job_id=j.id AND u.target=s.id
+              AND u.state='done' AND length(trim(u.answer))>0)) THEN 'failed'
         WHEN json_array_length(scope,'$.scanPages')>0 OR json_extract(scope,'$.unreadable')>0 THEN 'partial'
         ELSE 'complete' END WHERE id=?1 AND state IN('running','queued','retry')", [job],
     )?;
@@ -182,7 +203,7 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
         return Ok(None);
     }
     let selected = tx.query_row(
-        "SELECT j.id,j.document_id,d.title,p.saved,j.token_limit,j.cost_limit FROM translation_jobs j
+        "SELECT j.id,d.title,p.saved,j.token_limit,j.cost_limit FROM translation_jobs j
         JOIN documents d ON d.id=j.document_id AND d.sha256=j.document_hash JOIN ai_profiles p ON p.id=j.profile_id
         WHERE j.parser_version=?1 AND j.prompt_version=?2 AND j.state IN ('queued','running','retry')
         AND EXISTS(SELECT 1 FROM translation_units u WHERE u.job_id=j.id AND u.state='pending' AND retry_at<=unixepoch())
@@ -190,10 +211,10 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
           WHERE old.document_id=j.document_id AND old.id<>j.id AND b.status='sent')
         AND (SELECT count(*) FROM translation_batches b WHERE b.job_id=j.id AND b.status='sent')<json_extract(p.saved,'$.parallel')
         ORDER BY coalesce((SELECT max(b.id) FROM translation_batches b WHERE b.job_id=j.id),0),j.id LIMIT 1",
-        params![VERSION,PROMPT_VERSION], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,
-            r.get::<_,String>(3)?,r.get::<_,Option<i64>>(4)?.map(|v|v as u64),r.get::<_,Option<f64>>(5)?)),
+        params![VERSION,PROMPT_VERSION], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,
+            r.get::<_,String>(2)?,r.get::<_,Option<i64>>(3)?.map(|v|v as u64),r.get::<_,Option<f64>>(4)?)),
     ).optional()?;
-    let Some((job, doc, title, raw_profile, token_limit, cost_limit)) = selected else {
+    let Some((job, title, raw_profile, token_limit, cost_limit)) = selected else {
         return Ok(None);
     };
     let profile: Profile = json_read(raw_profile)?;
@@ -202,46 +223,62 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
     let mut output = 32;
     let overhead = plan::input_tokens(PROMPT);
     let mut correction = false;
+    let mut local = Vec::new();
     let id: i64 = tx.query_row(
-        "SELECT coalesce(max(id),0)+1 FROM translation_batches",
+        "SELECT max(coalesce(max(id),0),coalesce(
+           (SELECT seq FROM sqlite_sequence WHERE name='translation_batches'),0))+1
+         FROM translation_batches",
         [],
         |r| r.get(0),
     )?;
     let tag = format!("b{id}");
     {
-        let mut q = tx.prepare("SELECT u.id,u.target,u.part,s.kind,u.attempt,u.source FROM translation_units u
-            JOIN translation_sources s ON s.job_id=u.job_id AND s.id=u.target
-            WHERE u.job_id=?1 AND u.state='pending' AND u.retry_at<=unixepoch() ORDER BY u.retry_at,u.id LIMIT 36")?;
-        for row in q.query_map([job], |r| {
+        let mut q = tx.prepare("SELECT u.id,u.target,u.part,u.attempt,u.source,target.parts FROM translation_units u
+            JOIN translation_sources target ON target.job_id=u.job_id AND target.id=u.target
+            JOIN analysis_sentences s ON s.id=u.target JOIN analysis_paragraphs p ON p.id=s.paragraph_id
+            WHERE u.job_id=?1 AND u.state='pending' AND u.retry_at<=unixepoch()
+            ORDER BY p.ordinal,s.ordinal,u.part LIMIT ?2")?;
+        for row in q.query_map(params![job, plan::MAX_TARGETS as i64], |r| {
             Ok((
                 r.get(0)?,
                 r.get(1)?,
                 r.get(2)?,
                 r.get(3)?,
-                r.get(4)?,
-                r.get::<_, String>(5)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, u32>(5)?,
             ))
         })? {
-            let (id, key, part, kind, attempt, material) = row?;
+            let (id, key, part, attempt, material, parts) = row?;
             let unit = Unit {
                 id,
                 key,
                 part,
-                kind,
                 attempt,
                 material: json_read(material)?,
             };
-            let cost = plan::output_tokens(&unit.material, &unit.kind);
+            if parts == 1
+                && (literal::preserve(&unit.material.text, &unit.material.section)
+                    || (unit.attempt > 0 && known_abbreviations(&tx, job, &unit.material.text)?))
+            {
+                local.push((unit.id, unit.material.text));
+                continue;
+            }
+            let cost = plan::output_tokens(&unit.material);
             let retry = units
                 .first()
                 .map_or(unit.attempt, |first| first.attempt.max(unit.attempt));
-            if !units.is_empty() && units.len() >= (36 / 3_usize.pow(retry.min(3))).max(1) {
+            let limit = if retry >= 2 {
+                1
+            } else {
+                plan::MAX_TARGETS / 4_usize.pow(retry)
+            };
+            if units.len() >= limit {
                 break;
             }
             units.push(unit);
             let packed = rows(&units);
             let estimated = overhead
-                + plan::input_tokens(&plan::payload(&tag, doc, &title, &packed))
+                + plan::input_tokens(&plan::payload(&tag, &title, &packed))
                 + if retry > 0 {
                     plan::input_tokens(REPAIR)
                 } else {
@@ -251,7 +288,7 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
                 || output + cost > u64::from(profile.output_tokens)
             {
                 let unit = units.pop().ok_or(AppError::Internal)?;
-                if units.is_empty() && (unit.kind != "sentence" || !split_unit(&tx, job, &unit)?) {
+                if units.is_empty() && !split_unit(&tx, job, &unit)? {
                     tx.execute(
                         "UPDATE translation_units SET state='failed' WHERE id=?1",
                         [unit.id],
@@ -268,17 +305,61 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
             correction = retry > 0;
         }
     }
+    if !local.is_empty() {
+        for (id, text) in &local {
+            tx.execute(
+                "UPDATE translation_units SET answer=?2,state='done',generated_at=unixepoch() WHERE id=?1",
+                params![id,text],
+            )?;
+        }
+        tx.execute("UPDATE translation_jobs SET scope=json_set(scope,'$.preservedData',coalesce(json_extract(scope,'$.preservedData'),0)+?2) WHERE id=?1", params![job,local.len() as i64])?;
+        refresh(&tx, job)?;
+    }
     if units.is_empty() {
         tx.commit()?;
         return Ok(None);
+    }
+    let plain = units.len() == 1 && units[0].attempt >= 2;
+    let system = if plain {
+        SINGLE.to_owned()
+    } else if correction {
+        format!("{PROMPT}{REPAIR}")
+    } else {
+        PROMPT.to_owned()
+    };
+    let extra = if plain {
+        plan::input_tokens(SINGLE_REQUEST)
+    } else {
+        0
+    };
+    let first = &units[0];
+    let mut content = if plain {
+        let choice = plan::single_payload(&title, &first.material, None);
+        input = extra + plan::input_tokens(&system) + plan::input_tokens(&choice);
+        choice
+    } else {
+        plan::payload(&tag, &title, &rows(&units))
+    };
+    if let Some((source, translated)) = terminology_anchor(&tx, job, first)? {
+        let candidate = if plain {
+            plan::single_payload(&title, &first.material, Some((&source, &translated)))
+        } else {
+            let mut with_anchor: Value = json_read(content.clone())?;
+            with_anchor["reference"] = json!([source, translated]);
+            json_save(&with_anchor)?
+        };
+        let budget = extra + plan::input_tokens(&system) + plan::input_tokens(&candidate);
+        if budget + output <= u64::from(profile.context_tokens) {
+            content = candidate;
+            input = budget;
+        }
     }
     let (spent_in, spent_out): (u64,u64) = tx.query_row(
         "SELECT coalesce(sum(coalesce(inputs,est_input)),0),coalesce(sum(coalesce(outputs,est_output)),0)
          FROM translation_batches WHERE job_id=?1", [job], |r| Ok((r.get::<_,i64>(0)? as u64,r.get::<_,i64>(1)? as u64)),
     )?;
-    let output_limit = (u64::from(profile.output_tokens))
-        .min(u64::from(profile.context_tokens) - input)
-        .min((output * 2).max(160));
+    let output_limit =
+        u64::from(profile.output_tokens).min(u64::from(profile.context_tokens) - input);
     if token_limit.is_some_and(|cap| spent_in + spent_out + input + output_limit > cap)
         || cost_limit.is_some_and(|cap| {
             profile
@@ -295,7 +376,7 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
     }
     let id = tx.query_row("INSERT INTO translation_batches(job_id,status,est_input,est_output,count,sentences,retries)
         VALUES(?1,'sent',?2,?3,?4,?5,?6) RETURNING id",params![job,input as i64,output_limit as i64,units.len() as i64,
-        units.iter().filter(|u|u.kind=="sentence").count() as i64,
+        units.len() as i64,
         units.iter().any(|u|u.attempt>0)], |r| r.get::<_,i64>(0))?;
     for unit in &units {
         tx.execute(
@@ -308,12 +389,6 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
         [job],
     )?;
     let tag = format!("b{id}");
-    let content = plan::payload(&tag, doc, &title, &rows(&units));
-    let system = if correction {
-        format!("{PROMPT}{REPAIR}")
-    } else {
-        PROMPT.to_owned()
-    };
     tx.commit()?;
     Ok(Some(Batch {
         id,
@@ -323,15 +398,88 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
         content,
         system,
         output_limit: output_limit as u32,
+        plain,
         units,
     }))
 }
 
-fn rows(units: &[Unit]) -> Vec<(&str, &Material)> {
-    units
-        .iter()
-        .map(|u| (u.kind.as_str(), &u.material))
-        .collect()
+fn known_abbreviations(db: &Connection, job: i64, text: &str) -> Result<bool, AppError> {
+    let Some(terms) = literal::abbreviation_pair(text) else {
+        return Ok(false);
+    };
+    let mut evidence = db.prepare_cached(
+        "SELECT json_extract(source,'$.text'),answer FROM translation_units
+         WHERE job_id=?1 AND state='done' AND generation IS NOT NULL
+           AND json_extract(source,'$.text')<>?2
+           AND instr(json_extract(source,'$.text'),?3)>0 AND instr(answer,?3)>0 LIMIT 24",
+    )?;
+    for term in terms {
+        let contains = |value: &str| {
+            value
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|word| word == term)
+        };
+        let mut found = false;
+        for row in evidence.query_map(params![job, text, term], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })? {
+            let (source, answer) = row?;
+            if contains(&source) && contains(&answer) {
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod abbreviation_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_a_pair_only_with_exact_terms_in_completed_contextual_translations() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE translation_units(job_id INTEGER,source TEXT,state TEXT,generation INTEGER,answer TEXT);
+             INSERT INTO translation_units VALUES(1,'{\"text\":\"TRACE and SCL\"}','done',2,'比较 TRACE 与 SCL');
+             INSERT INTO translation_units VALUES(1,'{\"text\":\"See CE\"}','done',NULL,'参见 CE');",
+        ).unwrap();
+        assert!(!known_abbreviations(&db, 1, "CE SCL").unwrap());
+        db.execute_batch(
+            "INSERT INTO translation_units VALUES(1,'{\"text\":\"The CE method\"}','done',3,'CE 方法');",
+        ).unwrap();
+        assert!(known_abbreviations(&db, 1, "CE SCL").unwrap());
+        assert!(!known_abbreviations(&db, 2, "CE SCL").unwrap());
+        assert!(!known_abbreviations(&db, 1, "Read this").unwrap());
+    }
+}
+
+fn terminology_anchor(
+    db: &Connection,
+    job: i64,
+    first: &Unit,
+) -> Result<Option<(String, String)>, AppError> {
+    Ok(db.prepare_cached(
+        "SELECT json_extract(u.source,'$.text'),u.answer FROM translation_units u
+         JOIN analysis_sentences s ON s.id=u.target
+         JOIN analysis_paragraphs p ON p.id=s.paragraph_id
+         JOIN analysis_sentences first ON first.id=?2
+         JOIN analysis_paragraphs current ON current.id=first.paragraph_id
+         WHERE u.job_id=?1 AND u.state='done' AND u.target<>?2
+           AND json_extract(u.source,'$.chapter')=?3
+           AND (p.ordinal<current.ordinal OR (p.ordinal=current.ordinal AND s.ordinal<first.ordinal))
+           AND length(json_extract(u.source,'$.text')) BETWEEN 16 AND 165
+           AND length(u.answer) BETWEEN 4 AND 165
+         ORDER BY p.ordinal DESC,s.ordinal DESC,u.part DESC LIMIT 1"
+    )?.query_row(params![job,first.key,first.material.chapter], |row| Ok((row.get(0)?,row.get(1)?))).optional()?)
+}
+
+fn rows(units: &[Unit]) -> Vec<&Material> {
+    units.iter().map(|u| &u.material).collect()
 }
 
 fn split_unit(db: &Connection, job: i64, unit: &Unit) -> Result<bool, AppError> {
@@ -378,12 +526,21 @@ pub fn finish(
         return Ok(());
     };
     let completion = result.as_ref().ok();
-    let kinds: Vec<_> = batch.units.iter().map(|unit| unit.kind.as_str()).collect();
-    let (answers, flawless) = completion
-        .and_then(|c| c.content.as_ref())
-        .map(|content| plan::validate(content, &batch.tag, &kinds))
-        .unwrap_or_default();
     let truncated = completion.is_some_and(|c| c.truncated);
+    let (mut answers, structure_valid) = completion
+        .and_then(|c| c.content.as_ref())
+        .map(|content| {
+            if batch.plain {
+                plan::validate_single(content, &batch.tag, truncated)
+            } else {
+                plan::validate(content, &batch.tag, batch.units.len(), truncated)
+            }
+        })
+        .unwrap_or_default();
+    answers.retain(|index, answer| {
+        fidelity::preserves_identifiers(&batch.units[*index - 1].material.text, answer)
+    });
+    let flawless = structure_valid && answers.len() == batch.units.len();
     let error = result
         .as_ref()
         .err()
@@ -401,9 +558,9 @@ pub fn finish(
         "failed"
     };
     tx.execute("UPDATE translation_batches SET status=?2,finished_at=unixepoch(),inputs=?3,outputs=?4,error=?5,
-        latency_ms=?6,provider_request=?7 WHERE id=?1 AND status='sent'",
+        latency_ms=?6,provider_request=?7,reasoning=?8 WHERE id=?1 AND status='sent'",
         params![batch.id,status,completion.and_then(|c|c.input).map(|v|v as i64),completion.and_then(|c|c.output).map(|v|v as i64),error,
-            elapsed_ms as i64,completion.and_then(|c| c.request_id.as_deref())])?;
+            elapsed_ms as i64,completion.and_then(|c| c.request_id.as_deref()),completion.and_then(|c|c.reasoning).map(|v|v as i64)])?;
     if state == "cancelled" {
         tx.execute("UPDATE translation_units SET state='cancelled',generation=NULL WHERE job_id=?1 AND generation=?2",
             params![batch.job,batch.id])?;
@@ -428,7 +585,6 @@ pub fn finish(
             }
             if (truncated || error == Some("ai_context"))
                 && batch.units.len() == 1
-                && unit.kind == "sentence"
                 && split_unit(&tx, batch.job, unit)?
             {
                 continue;
@@ -530,13 +686,13 @@ pub fn statuses(db: &Connection) -> Result<Value, AppError> {
         ))
     })? {
         let (id, doc, state, scope, estimate, error, profile, readable) = row?;
-        let (sentences, words): (i64, i64) = db.query_row(
-            "SELECT coalesce(sum(s.kind='sentence'),0),coalesce(sum(s.kind='word'),0)
+        let sentences: i64 = db.query_row(
+            "SELECT count(*)
              FROM (SELECT target,count(*) AS completed FROM translation_units
                    WHERE job_id=?1 AND state='done' GROUP BY target) u
              JOIN translation_sources s ON s.job_id=?1 AND s.id=u.target AND s.parts=u.completed",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )?;
         let usage = db.query_row("SELECT count(*),coalesce(sum(status='sent'),0),coalesce(sum(status='uncertain'),0),
             coalesce(sum(status IN ('uncertain','failed','partial')),0),sum(inputs),sum(outputs),
@@ -553,21 +709,11 @@ pub fn statuses(db: &Connection) -> Result<Value, AppError> {
         };
         result.push(json!({"id":id,"document":doc,"state":state,"scope":scope,"estimate":estimate,
             "readable":readable,"error":error,"model":profile.model,
-            "sentencesDone":sentences,"wordsDone":words,"requests":usage.0,"active":usage.1,
+            "sentencesDone":sentences,"requests":usage.0,"active":usage.1,
             "uncertain":usage.2,"failedRequests":usage.3,"inputTokens":usage.4,"outputTokens":usage.5,
             "unknownUsage":usage.6,"currentBatch":usage.7,"retries":usage.8,"cost":cost}));
     }
     Ok(json!(result))
-}
-
-pub fn cached(db: &Connection, doc: i64, id: &str, kind: &str) -> Result<Option<String>, AppError> {
-    if !matches!(kind, "word" | "sentence") || id.len() > 200 {
-        return Err(AppError::Ai("ai_index"));
-    }
-    let Some(fingerprint) = plan::current_hash(db, doc, id, kind)? else {
-        return Ok(None);
-    };
-    cached_with_hash(db, doc, id, kind, &fingerprint)
 }
 
 pub(crate) fn sentence_with_source(
@@ -576,23 +722,24 @@ pub(crate) fn sentence_with_source(
     id: &str,
     source: &str,
 ) -> Result<Option<String>, AppError> {
-    cached_with_hash(db, doc, id, "sentence", &config::hash(source))
+    cached_with_hash(db, doc, id, &config::hash(source), false)
 }
 
 fn cached_with_hash(
     db: &Connection,
     doc: i64,
     id: &str,
-    kind: &str,
     fingerprint: &str,
+    reuse: bool,
 ) -> Result<Option<String>, AppError> {
     let job = db.prepare_cached(
         "SELECT j.id FROM translation_jobs j JOIN documents d ON d.id=j.document_id AND d.sha256=j.document_hash
-         JOIN translation_sources s ON s.job_id=j.id AND s.id=?3 AND s.kind=?4 AND s.fingerprint=d.sha256
-         WHERE j.document_id=?1 AND j.parser_version=?2 AND j.state IN('complete','partial')
-         AND s.source_hash=?5 AND s.parts=(SELECT count(*) FROM translation_units u WHERE u.job_id=j.id AND u.target=s.id AND u.state='done')
+         JOIN translation_sources s ON s.job_id=j.id AND s.id=?3 AND s.kind='sentence' AND s.fingerprint=d.sha256
+         WHERE j.document_id=?1 AND j.parser_version=?2 AND (?5 OR j.state IN('complete','partial'))
+         AND s.source_hash=?4 AND s.parts=(SELECT count(*) FROM translation_units u WHERE u.job_id=j.id AND u.target=s.id
+           AND u.state='done' AND length(trim(u.answer))>0)
          ORDER BY (j.state='complete') DESC,j.id DESC LIMIT 1")?
-        .query_row(params![doc,VERSION,id,kind,fingerprint], |r|r.get::<_,i64>(0)).optional()?;
+        .query_row(params![doc,VERSION,id,fingerprint,reuse], |r|r.get::<_,i64>(0)).optional()?;
     let Some(job) = job else {
         return Ok(None);
     };

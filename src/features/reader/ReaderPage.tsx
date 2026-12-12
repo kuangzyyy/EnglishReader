@@ -679,7 +679,6 @@ function DocumentSession({
               viewer={viewer}
               scroll={container}
               clickEnabled={!debug}
-              contextEnabled={formal}
               manual={dictionary}
               onManualClose={closeDictionary}
               onWordSentence={reading.word}

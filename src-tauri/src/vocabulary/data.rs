@@ -89,7 +89,7 @@ pub fn attach(db: &Connection, path: &Path) -> Result<(), AppError> {
             db.query_row("PRAGMA vocabulary_dictionary.user_version", [], |row| {
                 row.get(0)
             })?;
-        if version != 1 {
+        if version != 2 {
             db.execute_batch("DETACH DATABASE vocabulary_dictionary")?;
             return Err(AppError::Dictionary(format!(
                 "unsupported resource version {version}"
@@ -197,7 +197,7 @@ pub fn words(
         "SELECT DISTINCT pos FROM vocabulary_dictionary.senses WHERE entry_id=?1 ORDER BY pos",
     )?;
     let mut sounds = db.prepare_cached(
-        "SELECT accent,ipa FROM vocabulary_dictionary.pronunciations
+        "SELECT accent,ipa,source FROM vocabulary_dictionary.pronunciations
       WHERE entry_id=?1 AND accent IN ('gb','us') ORDER BY accent,ordinal",
     )?;
     let mut forms = db.prepare_cached(
@@ -236,10 +236,18 @@ pub fn words(
             let mut pronunciations = sounds.query([lemma])?;
             while let Some(sound) = pronunciations.next()? {
                 let accent: String = sound.get(0)?;
+                let ipa: String = sound.get(1)?;
+                let source: String = sound.get(2)?;
+                let label = match source.as_str() {
+                    "cmudict" => "（CMUdict 转写）",
+                    "espeak" => "（算法生成）",
+                    _ => "",
+                };
+                let ipa = ipa + label;
                 if accent == "gb" {
-                    word.gb.push(sound.get(1)?);
+                    word.gb.push(ipa);
                 } else {
-                    word.us.push(sound.get(1)?);
+                    word.us.push(ipa);
                 }
             }
             word.forms = forms

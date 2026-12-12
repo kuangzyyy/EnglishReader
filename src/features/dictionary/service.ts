@@ -14,7 +14,11 @@ export interface Entry {
   headword: string;
   matched: "exact" | "attested" | "irregular" | "rule";
   senses: Sense[];
-  pronunciations: { accent: Voice | "general"; ipa: string }[];
+  pronunciations: {
+    accent: Voice | "general";
+    ipa: string;
+    source: "wikt" | "cmudict" | "espeak";
+  }[];
   forms: { spelling: string; tags: string }[];
   collocations: string[];
 }

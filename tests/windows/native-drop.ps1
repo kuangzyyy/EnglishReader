@@ -10,6 +10,7 @@ using System;
 using System.Collections.Specialized;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -22,19 +23,62 @@ public static class ReaderDropTest {
     [DllImport("user32")] static extern IntPtr WindowFromPoint(HitPoint point);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+
+    static IntPtr At(Point point) {
+        return GetAncestor(WindowFromPoint(new HitPoint { X = point.X, Y = point.Y }), 2);
+    }
+
+    static Point? FindDropPoint(IntPtr target, Rectangle bounds) {
+        var tested = new System.Collections.Generic.HashSet<IntPtr>();
+        foreach (int row in new[] { 2, 1, 3 }) {
+            foreach (int column in new[] { 2, 3, 1 }) {
+                var point = new Point(bounds.Left + bounds.Width * column / 4, bounds.Top + bounds.Height * row / 4);
+                var window = At(point);
+                if (window == target) return point;
+                if (tested.Add(window)) {
+                    uint process;
+                    GetWindowThreadProcessId(window, out process);
+                    var className = new StringBuilder(128);
+                    GetClassName(window, className, className.Capacity);
+                    Console.Error.WriteLine("OLE target {0} at {1} was covered by window {2}, process {3}, class {4}", target, point, window, process, className);
+                }
+            }
+        }
+        return null;
+    }
+
+    static Rectangle VisibleBounds(IntPtr target) {
+        Rect rect;
+        if (!GetWindowRect(target, out rect)) throw new InvalidOperationException("Target window is unavailable");
+        return Rectangle.Intersect(Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom), SystemInformation.VirtualScreen);
+    }
 
     public static string Drop(IntPtr target, string path) {
         Rect targetRect;
         if (!GetWindowRect(target, out targetRect)) throw new InvalidOperationException("Target window is unavailable");
-        var start = new Point(targetRect.Left + 28, targetRect.Top + 45);
-        var finish = new Point((targetRect.Left + targetRect.Right) / 2, (targetRect.Top + targetRect.Bottom) / 2);
+        var bounds = VisibleBounds(target);
+        if (bounds.Width < 200 || bounds.Height < 160) throw new InvalidOperationException("The EnglishReader window is outside the visible desktop");
         DragDropEffects effect = DragDropEffects.None;
         int dropPoint = 0;
         string phase = "source window not shown";
         SetWindowPos(target, new IntPtr(-1), 0, 0, 0, 0, 0x43);
         SetForegroundWindow(target);
         try {
+        var exposed = FindDropPoint(target, bounds);
+        var desktop = Screen.FromRectangle(bounds).WorkingArea;
+        foreach (int left in new[] { desktop.Left, desktop.Right - (targetRect.Right - targetRect.Left) }) {
+            if (exposed.HasValue) break;
+            if (!SetWindowPos(target, new IntPtr(-1), Math.Max(desktop.Left, left), desktop.Top, 0, 0, 0x41)) continue;
+            Thread.Sleep(120);
+            bounds = VisibleBounds(target);
+            exposed = FindDropPoint(target, bounds);
+        }
+        if (!exposed.HasValue) throw new InvalidOperationException("No visible point in the EnglishReader window is available for the OLE drop");
+        var finish = exposed.Value;
+        var start = new Point(bounds.Left + 28, bounds.Top + 45);
         using (var source = new Form {
             FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
             TopMost = true, ShowInTaskbar = false, Location = start, ClientSize = new Size(55, 30)
@@ -62,7 +106,9 @@ public static class ReaderDropTest {
                     Thread.Sleep(150);
                     SetCursorPos(finish.X, finish.Y);
                     Thread.Sleep(350);
-                    bool targetHit = GetAncestor(WindowFromPoint(new HitPoint { X = finish.X, Y = finish.Y }), 2) == target;
+                    var actualWindow = At(finish);
+                    bool targetHit = actualWindow == target;
+                    if (!targetHit) Console.Error.WriteLine("OLE drop at {0} reached window {1} instead of {2}", finish, actualWindow, target);
                     Volatile.Write(ref dropPoint, targetHit ? 1 : -1);
                     mouse_event(4, 0, 0, 0, UIntPtr.Zero);
                 });
@@ -76,7 +122,7 @@ public static class ReaderDropTest {
             }
         }
         } finally {
-            SetWindowPos(target, new IntPtr(-2), 0, 0, 0, 0, 0x43);
+            SetWindowPos(target, new IntPtr(-2), targetRect.Left, targetRect.Top, 0, 0, 0x41);
         }
         if (Volatile.Read(ref dropPoint) != 1) throw new InvalidOperationException("The dragged file did not reach the EnglishReader window: " + phase);
         return effect.ToString();

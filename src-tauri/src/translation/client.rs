@@ -5,8 +5,10 @@ use super::{
 use serde_json::{Value, json};
 
 pub const PROMPT: &str = include_str!("prompt.txt");
-pub const REPAIR: &str = "\n这是未通过校验的少量目标，请只交付受请求的编号，每个编号恰好一项，中文说明语法功能时只提交 function 项。";
-pub const PROMPT_VERSION: u32 = 1;
+pub const REPAIR: &str = "\n这是待补译的目标。只译 targets 中列出的编号，每个编号一项。";
+pub const SINGLE: &str = include_str!("single-prompt.txt");
+pub const SINGLE_REQUEST: &str = "请翻译 source 字段。目标只有一个，普通英语词也要译。\n";
+pub const PROMPT_VERSION: u32 = 2;
 
 #[derive(Debug)]
 pub struct Failure {
@@ -31,24 +33,20 @@ pub struct Completion {
     pub truncated: bool,
     pub input: Option<u64>,
     pub output: Option<u64>,
+    pub reasoning: Option<u64>,
     pub request_id: Option<String>,
 }
 
 fn response_schema(data: &str) -> Option<Value> {
     let payload: Value = serde_json::from_str(data).ok()?;
     let tag = payload["batch"].as_str()?;
-    let targets = payload["targets"].as_array()?;
-    let rows: Vec<_> = targets
+    let rows: Vec<_> = payload["paragraphs"]
+        .as_array()?
         .iter()
+        .flat_map(|paragraph| paragraph["targets"].as_array().into_iter().flatten())
         .map(|target| {
-            let status = if target["kind"] == "s" {
-                json!(["ok"])
-            } else {
-                json!(["ok", "function"])
-            };
-            json!({"type":"array","minItems":3,"maxItems":3,"prefixItems":[
-                {"type":"integer","enum":[target["id"]]},
-                {"type":"string","enum":status},
+            json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[
+                {"type":"integer","enum":[target[0]]},
                 {"type":"string","minLength":1}
             ]})
         })
@@ -69,18 +67,28 @@ pub fn complete(
     system: &str,
     data: &str,
     max_output: u32,
+    plain: bool,
 ) -> Result<Completion, Failure> {
     let (url, key) = authorize(profile, override_key)?;
+    if key.as_ref().is_some_and(|secret| data.contains(secret)) {
+        return Err(Failure::new("ai_sensitive"));
+    }
+    let user = if plain {
+        format!("{SINGLE_REQUEST}{data}")
+    } else {
+        data.to_owned()
+    };
     let mut request = json!({
         "model": profile.model, "stream": false,
-        "messages": [{"role":"system","content":system},{"role":"user","content":data}],
+        "messages": [{"role":"system","content":system},{"role":"user","content":user}],
         // Legacy-compatible services still use max_tokens. Operators can choose the field.
         (output_field(&url)): max_output
     });
-    if profile.json_mode {
+    if profile.json_mode && !plain {
         request["response_format"] = json!({"type":"json_object"});
     }
     if profile.json_schema
+        && !plain
         && let Some(schema) = response_schema(data)
     {
         request["response_format"] = schema;
@@ -113,6 +121,9 @@ pub fn complete(
             .as_u64()
             .filter(|n| *n <= 100_000_000),
         output: value["usage"]["completion_tokens"]
+            .as_u64()
+            .filter(|n| *n <= 100_000_000),
+        reasoning: value["usage"]["completion_tokens_details"]["reasoning_tokens"]
             .as_u64()
             .filter(|n| *n <= 100_000_000),
         request_id: reply

@@ -23,6 +23,14 @@ pub struct Profile {
     pub json_schema: bool,
     #[serde(default)]
     pub disable_thinking: bool,
+    #[serde(default)]
+    pub chat_input_tokens: Option<u32>,
+    #[serde(default)]
+    pub chat_history_tokens: Option<u32>,
+    #[serde(default)]
+    pub chat_session_tokens: Option<u64>,
+    #[serde(default)]
+    pub chat_session_cost: Option<f64>,
 }
 
 impl Default for Profile {
@@ -41,6 +49,10 @@ impl Default for Profile {
             json_mode: false,
             json_schema: false,
             disable_thinking: false,
+            chat_input_tokens: None,
+            chat_history_tokens: None,
+            chat_session_tokens: None,
+            chat_session_cost: None,
         }
     }
 }
@@ -65,6 +77,18 @@ impl Profile {
             || !(2048..=2_000_000).contains(&self.context_tokens)
             || !(256..=65_536).contains(&self.output_tokens)
             || self.output_tokens >= self.context_tokens
+            || self
+                .chat_input_tokens
+                .is_some_and(|n| !(512..=2_000_000).contains(&n))
+            || self.chat_history_tokens.is_some_and(|n| n > 2_000_000)
+            || self
+                .chat_session_tokens
+                .is_some_and(|n| !(256..=1_000_000_000).contains(&n))
+            || self.chat_session_cost.is_some_and(|n| {
+                !n.is_finite()
+                    || !(0.000001..=1_000_000.0).contains(&n)
+                    || self.cost(0, 0).is_none()
+            })
             || [self.input_price, self.output_price]
                 .into_iter()
                 .flatten()

@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import type { RefObject } from "react";
-import { desktopCommand } from "../../shared/ipc";
 import type { ScreenPoint } from "../reader/coordinates";
 
 type Mode = "word" | "sentence";
@@ -21,19 +20,12 @@ export function useTextGestures(
   useEffect(() => {
     const element = root.current;
     if (!enabled || !element) return;
-    let delay = 500;
-    void desktopCommand<number>("word_double_click_ms").then(
-      (milliseconds) => {
-        delay = milliseconds;
-      },
-      () => {},
-    );
     let ticket = 0;
-    let pending: ReturnType<typeof setTimeout> | undefined;
+    let pendingFrame = 0;
     let start: ScreenPoint | undefined;
     let dragged = false;
     function cancel() {
-      clearTimeout(pending);
+      cancelAnimationFrame(pendingFrame);
       ticket++;
     }
     function stopReadingGesture() {
@@ -58,6 +50,7 @@ export function useTextGestures(
       const clickedAt = performance.now();
       const point = { x: event.clientX, y: event.clientY };
       function send() {
+        if (version !== ticket) return;
         if (mode === "word" && window.getSelection()?.isCollapsed === false)
           return;
         inspect({
@@ -68,7 +61,7 @@ export function useTextGestures(
           current: () => version === ticket,
         });
       }
-      if (mode === "word") pending = setTimeout(send, delay);
+      if (mode === "word") pendingFrame = requestAnimationFrame(send);
       else send();
     }
     function single(event: MouseEvent) {

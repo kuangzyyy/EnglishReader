@@ -7,7 +7,9 @@ import type { Page } from "@playwright/test";
 import { invoke } from "../translation/native";
 import type { App } from "../translation/native";
 
-export const output = resolve("test-results/phase-7");
+export const output = resolve(
+  process.env.ENGLISHREADER_VOCABULARY_TEST_OUTPUT ?? "test-results/phase-7",
+);
 export const python = promisify(execFile);
 export const pythonEnv = {
   ...process.env,
@@ -23,7 +25,7 @@ export const vocabularyPage = (page: Page) =>
 export const word = (page: Page, name: string) =>
   page.getByRole("listitem", { name, exact: true });
 
-export async function save(
+export async function chooseSave(
   app: App,
   page: Page,
   label: string,
@@ -50,6 +52,16 @@ export async function save(
     ],
     { timeout: 20_000 },
   );
+  return target;
+}
+
+export async function save(
+  app: App,
+  page: Page,
+  label: string,
+  filename: string,
+) {
+  const target = await chooseSave(app, page, label, filename);
   await expect(
     page.getByText(
       filename.endsWith(".pdf") ? "PDF 已保存。" : "生词表已保存。",

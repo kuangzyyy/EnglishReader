@@ -48,12 +48,14 @@ def pdf_stats(path: Path, csv_reference: Path | None = None) -> dict:
         if index == 0:
             text = page.extract_text()
             assert "生词表" in text and "中文释义" in text, text[:300]
-    last = reader.pages[-1].extract_text()
-    assert "Princeton" in last or "WORDNET" in last.upper(), last[-300:]
+    notices = " ".join(page.extract_text() for page in reader.pages[max(0, pages - 5):])
+    assert "Princeton" in notices or "WORDNET" in notices.upper(), notices[-300:]
     checked = 0
     if csv_reference is not None:
         with csv_reference.open(encoding="utf-8-sig", newline="") as file:
             _, *rows = list(csv.reader(file))
+        if any("CMUdict" in row[3] for row in rows):
+            assert "Carnegie Mellon University" in notices
         expected = [row[4] for row in rows if row[0] != "词典授权说明"]
         right_column = []
         margin = 12 / 25.4 * 72

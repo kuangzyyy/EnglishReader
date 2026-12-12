@@ -17,10 +17,10 @@ function Exclusions({ scope }: { scope: Scope }) {
       )}
       {scope.formulae > 0 && <li>保留 {scope.formulae} 处纯数学公式原样。</li>}
       {!!scope.preservedCredits && (
-        <li>
-          原样保留 {scope.preservedCredits}{" "}
-          处首页作者署名，单词语境分析继续按出现位置处理。
-        </li>
+        <li>保留 {scope.preservedCredits} 处首页作者署名。</li>
+      )}
+      {!!scope.preservedData && (
+        <li>保留 {scope.preservedData} 处网址、公式片段或表格数据。</li>
       )}
       {scope.graphicPages.length > 0 && (
         <li>
@@ -34,8 +34,8 @@ function Exclusions({ scope }: { scope: Scope }) {
 }
 
 export function JobProgress({ job }: { job: Job }) {
-  const total = job.scope.sentences + job.scope.words;
-  const done = job.sentencesDone + job.wordsDone;
+  const total = job.scope.sentences;
+  const done = job.sentencesDone;
   return (
     <progress
       aria-label="翻译总进度"
@@ -130,8 +130,8 @@ export function TranslationGate({
 
   const canStart =
     analysis?.status === "ready" &&
-    (!job ||
-      ["cancelled", "failed", "complete", "partial"].includes(job.state));
+    !job?.readable &&
+    (!job || ["cancelled", "failed", "partial"].includes(job.state));
   return (
     <main
       className="mx-auto grid max-w-4xl gap-4 p-6"
@@ -152,7 +152,7 @@ export function TranslationGate({
           </div>
           <h1 className="break-words">{title ?? `文档 ${id}`}</h1>
           <p className="text-muted">
-            通过完整性检查后，即可进入正式阅读并使用单词语境释义。
+            全文译文通过完整性检查后，即可离线查句和中英对照阅读。
           </p>
           <AnalysisStatus id={id} />
           {analysis?.status === "scan" && (
@@ -185,13 +185,6 @@ export function TranslationGate({
                 <dd>
                   {number.format(job.sentencesDone)} /{" "}
                   {number.format(job.scope.sentences)}
-                </dd>
-              </div>
-              <div>
-                <dt>单词语境释义</dt>
-                <dd>
-                  {number.format(job.wordsDone)} /{" "}
-                  {number.format(job.scope.words)}
                 </dd>
               </div>
               <div>
@@ -259,7 +252,7 @@ export function TranslationGate({
               })
             }
           >
-            {job ? "估算重新翻译" : "估算全文翻译"}
+            {job ? "估算剩余翻译" : "估算全文翻译"}
           </button>
         )}
         {canStart && quote && (
@@ -287,8 +280,7 @@ export function TranslationGate({
             </p>
             <p>
               {quote.scope.pages} 页 · {number.format(quote.scope.characters)}{" "}
-              字符 · {number.format(quote.scope.sentences)} 个句子 ·{" "}
-              {number.format(quote.scope.words)} 个单词出现位置
+              字符 · {number.format(quote.scope.sentences)} 个句子
             </p>
             <p>
               估算输入 {show(quote.estimate.input)} Token · 估算输出{" "}
@@ -328,7 +320,6 @@ export function TranslationGate({
             </div>
             <p className="text-sm text-muted">
               预算在请求发送前按已知用量和在途估算检查。实际分词及计费规则因服务商而异，已发送请求和重试仍可能产生费用。
-              {job?.readable && "重新翻译期间会保留旧译文。"}
             </p>
             <label className="flex items-start gap-2">
               <input
@@ -347,7 +338,7 @@ export function TranslationGate({
                 type="submit"
                 disabled={busy || !consent}
               >
-                {job ? "确认重新翻译" : "确认开始翻译"}
+                {job ? "确认翻译剩余内容" : "确认开始翻译"}
               </button>
               <button
                 className="button"

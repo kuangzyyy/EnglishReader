@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import tarfile
 import xml.etree.ElementTree as ET
 
@@ -16,6 +17,75 @@ HAN = re.compile(r"[\u3400-\u9fff\U00020000-\U000323af]")
 ENGLISH = re.compile(r"[A-Za-zÀ-ɏ]")
 SPELLING = re.compile(r"[A-Za-zÀ-ɏ0-9'. -]{1,80}\Z")
 POS = {"n": "noun", "v": "verb", "a": "adj", "s": "adj", "r": "adv"}
+IPA = dict(zip(
+    "AA AE AH AO AW AY B CH D DH EH ER EY F G HH IH IY JH K L M N NG OW OY P R S SH T TH UH UW V W Y Z ZH".split(),
+    "ɑ æ ʌ ɔ aʊ aɪ b tʃ d ð ɛ ɝ eɪ f ɡ h ɪ i dʒ k l m n ŋ oʊ ɔɪ p ɹ s ʃ t θ ʊ u v w j z ʒ".split(),
+))
+ONSETS = {tuple(group.split()) for group in (
+    "B L", "B R", "D R", "F L", "F R", "G L", "G R", "K L", "K R",
+    "K W", "P L", "P R", "S K", "S L", "S M", "S N", "S P", "S T", "S W",
+    "SH R", "T R", "TH R", "T W", "S K R", "S K W", "S P L", "S P R", "S T R",
+)}
+
+
+def american_ipa(phones):
+    sound = []
+    marks = {}
+    previous_vowel = -1
+    for index, phone in enumerate(phones):
+        base = phone.rstrip("012")
+        stress = phone[len(base):]
+        if base not in IPA:
+            return None
+        symbol = {"AH": "ə", "ER": "ɚ"}.get(base, IPA[base]) if stress == "0" else IPA[base]
+        sound.append(symbol)
+        if stress:
+            start = 0 if previous_vowel < 0 else index
+            if previous_vowel >= 0:
+                for split in range(max(previous_vowel + 1, index - 3), index):
+                    onset = tuple(phones[split:index])
+                    if onset in ONSETS or (len(onset) == 1 and onset[0] != "NG"):
+                        start = split
+                        break
+            marks[start] = {"1": "ˈ", "2": "ˌ"}.get(stress, "")
+            previous_vowel = index
+    return "/" + "".join(marks.get(i, "") + item for i, item in enumerate(sound)) + "/"
+
+
+def fill_pronunciation(cmu_path, speech, entries, pronunciation):
+    american = defaultdict(set)
+    with cmu_path.open(encoding="utf-8") as lines:
+        for line in lines:
+            if not line.strip() or line.startswith(";"):
+                continue
+            word, *phones = line.split("#", 1)[0].split()
+            key = word.split("(", 1)[0]
+            if (ipa := american_ipa(phones)) and phones:
+                american[key].add(ipa)
+    candidates = []
+    for word in entries:
+        known = {item[0] for item in pronunciation.get(word, ())}
+        variants = american.get(word.lower(), ())
+        if variants and "us" not in known:
+            pronunciation[word].extend(("us", ipa, "cmudict") for ipa in sorted(variants))
+        if len(variants) == 1 and "gb" not in known and re.fullmatch(r"[a-z]{3,24}", word):
+            candidates.append(word)
+    # A clause delimiter gives one phoneme line per input. Verify every block
+    # before assigning phonemes to keys, and keep ambiguous dictionary entries out.
+    for start in range(0, len(candidates), 500):
+        group = candidates[start:start + 500]
+        reply = subprocess.run(
+            [speech / "espeak-ng.exe", "--path=.", "-v", "en-gb", "-q", "--ipa", "--stdin"],
+            cwd=speech, input=("\n\n".join(group) + "\n\n").encode(),
+            capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        values = reply.stdout.decode("utf-8").splitlines()
+        if len(values) != len(group):
+            # Preserve existing data if a build produces an unexpected clause layout.
+            continue
+        for word, ipa in zip(group, values):
+            if ipa.strip():
+                pronunciation[word].append(("gb", "/" + ipa.strip() + "/", "espeak"))
 
 
 def spelling(text):
@@ -82,7 +152,10 @@ def read_wiki(snapshot, senses, pronunciation, forms, collocations):
             if not word:
                 continue
             for sense in record.get("senses", []):
-                texts = [" ".join(gloss.split()) for gloss in sense.get("glosses", []) if gloss.strip()]
+                texts = list(dict.fromkeys(
+                    " ".join(gloss.replace("\u200b", "").replace("\ufeff", "").split())
+                    for gloss in sense.get("glosses", []) if gloss.strip()
+                ))
                 if texts:
                     gloss = " ／ ".join(texts)
                     language = "zh" if HAN.search(gloss) else "en"
@@ -93,7 +166,7 @@ def read_wiki(snapshot, senses, pronunciation, forms, collocations):
             for sound in record.get("sounds", []):
                 ipa = sound["ipa"].strip()
                 if ipa:
-                    pronunciation[word].extend((accent, ipa) for accent in dialect(sound))
+                    pronunciation[word].extend((accent, ipa, "wikt") for accent in dialect(sound))
             for form in record.get("forms", []):
                 lemma_form(forms, form["form"], word, form.get("tags", []))
             collocations[word].extend(c["word"] for c in record.get("collocations", []) if c.get("word"))
@@ -176,7 +249,7 @@ def read_cedict(archive, senses):
 
 
 SCHEMA = """
-PRAGMA user_version=1;
+PRAGMA user_version=2;
 PRAGMA foreign_keys=ON;
 CREATE TABLE metadata(name TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
 CREATE TABLE entries(id INTEGER PRIMARY KEY,key TEXT NOT NULL,headword TEXT UNIQUE NOT NULL) STRICT;
@@ -189,7 +262,8 @@ CREATE TABLE senses(
 ) STRICT;
 CREATE TABLE pronunciations(
     entry_id INTEGER NOT NULL REFERENCES entries(id),accent TEXT NOT NULL,
-    ordinal INTEGER NOT NULL,ipa TEXT NOT NULL,PRIMARY KEY(entry_id,accent,ordinal)
+    ordinal INTEGER NOT NULL,ipa TEXT NOT NULL,source TEXT NOT NULL,
+    PRIMARY KEY(entry_id,accent,ordinal)
 ) STRICT;
 CREATE TABLE forms(
     form TEXT NOT NULL,lemma TEXT NOT NULL,spelling TEXT NOT NULL,tags TEXT NOT NULL,
@@ -203,7 +277,7 @@ CREATE TABLE collocations(
 """
 
 
-def build(destination, snapshot, cow, wordnet, cedict):
+def build(destination, snapshot, cow, wordnet, cedict, cmu, speech):
     senses, pronunciations, collocations = (defaultdict(list) for _ in range(3))
     forms = set()
     read_wiki(snapshot, senses, pronunciations, forms, collocations)
@@ -213,6 +287,7 @@ def build(destination, snapshot, cow, wordnet, cedict):
             senses[record["word"]].append((record["pos"], gloss, "en", "", "enwikt", "", record["url"]))
     read_wordnet(wordnet, read_cow(cow), senses, forms)
     read_cedict(cedict, senses)
+    fill_pronunciation(cmu, speech, sorted(senses), pronunciations)
     phrasing = defaultdict(list)
     for phrase, records in senses.items():
         parts = phrase.split()
@@ -235,8 +310,8 @@ def build(destination, snapshot, cow, wordnet, cedict):
                 db.execute("INSERT INTO senses VALUES(?,?,?,?,?,?,?,?,?)", (entry, ordinal, *row))
                 counts[row[4]] += 1
             db.executemany(
-                "INSERT INTO pronunciations VALUES(?,?,?,?)",
-                ((entry, accent, i, ipa) for i, (accent, ipa) in enumerate(dict.fromkeys(pronunciations[word]))),
+                "INSERT INTO pronunciations VALUES(?,?,?,?,?)",
+                ((entry, accent, i, ipa, source) for i, (accent, ipa, source) in enumerate(dict.fromkeys(pronunciations[word]))),
             )
             db.executemany(
                 "INSERT INTO collocations VALUES(?,?,?)",
@@ -247,7 +322,7 @@ def build(destination, snapshot, cow, wordnet, cedict):
         keys = {word.lower() for word in senses}
         db.executemany("INSERT INTO forms VALUES(?,?,?,?)", (row for row in sorted(forms) if row[1] in keys))
         db.execute("INSERT INTO metadata VALUES(?,?)", ("source_senses", json.dumps(counts, sort_keys=True)))
-        db.execute("INSERT INTO metadata VALUES(?,?)", ("sources", "zhwiktionary 2026-11-01; WordNet 3.0; OMW cmn 1.4; CC-CEDICT 2026-12-09"))
+        db.execute("INSERT INTO metadata VALUES(?,?)", ("sources", "zhwiktionary 2026-11-01; WordNet 3.0; OMW cmn 1.4; CC-CEDICT 2026-12-09; CMUdict; eSpeak NG"))
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         db.commit()
     output.replace(destination)

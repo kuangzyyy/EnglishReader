@@ -97,7 +97,11 @@ pub fn sheet(words: Vec<Word>, with_date: bool, dictionary: &Path) -> Result<She
         .parent()
         .ok_or(AppError::Internal)?
         .join("licenses");
-    for file in ["Chinese-Open-Wordnet.txt", "Princeton-WordNet.txt"] {
+    for file in [
+        "Chinese-Open-Wordnet.txt",
+        "Princeton-WordNet.txt",
+        "cmudict-LICENSE.txt",
+    ] {
         notices.extend(
             fs::read_to_string(path.join(file))?
                 .split("\n\n")

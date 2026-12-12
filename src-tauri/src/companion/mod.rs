@@ -228,6 +228,21 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
             let current = context::user_message(&question, &citations);
             let recent = store::recent(&tx, thread, existing.unwrap_or(i64::MAX))?;
             let messages = context::compose(&profile, current, recent)?;
+            let estimated = context::estimated_input(&messages);
+            if profile.chat_session_tokens.is_some() || profile.chat_session_cost.is_some() {
+                let (input, output) = store::spent(&tx, thread)?;
+                let input = input + estimated;
+                let output = output + u64::from(profile.output_tokens);
+                if profile
+                    .chat_session_tokens
+                    .is_some_and(|limit| input + output > limit)
+                    || profile.chat_session_cost.is_some_and(|limit| {
+                        profile.cost(input, output).is_none_or(|cost| cost > limit)
+                    })
+                {
+                    return Err(AppError::Ai("chat_budget"));
+                }
+            }
             if key.as_ref().is_some_and(|key| {
                 messages.iter().any(|message| {
                     message["content"]
@@ -247,6 +262,8 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
                 turn,
                 &profile.model,
                 context_started.elapsed().as_millis() as u64,
+                estimated,
+                profile.output_tokens,
             )?;
             tx.commit()?;
             Ok((id, turn, profile, endpoint, key, messages))

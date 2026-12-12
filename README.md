@@ -1,12 +1,12 @@
 # EnglishReader
 
-EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应用保留原始 PDF 版式，支持本地英汉词典、英美离线发音、AI 全文翻译、语境释义、中英对照阅读及通用 AI 伴读。
+EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应用保留原始 PDF 版式，支持本地英汉词典、英美离线发音、AI 全文翻译、中英对照阅读及通用 AI 伴读。
 
-当前版本 `0.8.0` 对应阶段 7。使用全文翻译或伴读时，在「软件设置 → AI 服务」保存 OpenAI 兼容 Base URL、API 密钥和模型名称，再测试连接。本机模型可在高级参数允许回环 HTTP 并留空密钥。密钥由 Windows 凭据管理器保存。 [接口、费用、协议和隐私说明](docs/AI.md)
+当前版本 `0.9.0` 对应阶段 8。使用全文翻译或伴读时，在「软件设置 → AI 服务」保存 OpenAI 兼容 Base URL、API 密钥和模型名称，再测试连接。本机模型可在高级参数允许回环 HTTP 并留空密钥。密钥由 Windows 凭据管理器保存。 [接口、费用、协议和隐私说明](docs/AI.md)
 
 导入后，书架显示文本解析和翻译任务的进度。点击书卡进入任务，查看预计用量、确认发送范围并开始翻译。全部目标完成后可进入正式阅读，也可先「预览原始 PDF」。无文本层的扫描页支持原文预览。密码保护的 PDF 需先解密。
 
-- 单击 PDF 单词打开本地词典和已缓存的语境释义。双击单词查看完整句子的译文，支持逐句切换、定位原文和复制中英文。
+- 单击 PDF 单词打开本地词典。双击单词查看完整句子的本地译文，支持逐句切换、定位原文和复制中英文。
 - 点亮查词窗口的星形可收藏词典原形。生词本支持离线英文与中文搜索、英美发音和批量管理，可保存 CSV、Excel 和 A4 PDF，也可直接打印。 [生词本与导出说明](docs/VOCABULARY.md)
 - 在工具栏选择「中英对照」。右侧按文档顺序显示已缓存的译文。点击中文句子或段落类别可定位 PDF，拖动垂直分隔条可调整宽度。
 - 「同步滚动」默认开启。关闭后两侧可独立滚动，点击定位仍然可用。中文字号和阅读位置按文档保存。
@@ -139,4 +139,20 @@ pnpm exec playwright test --config playwright.companion.config.ts tests/companio
 ```powershell
 pnpm desktop:build
 pnpm exec playwright test --config playwright.vocabulary.config.ts
+```
+
+阶段 8 的优化测试运行在 Windows 发布程序上。先按前文准备阶段 4 至阶段 6 的 PDF，再依次运行 100 轮 Mock 伴读、窄窗口检查及两小时混合阅读。各项复用同一书架时按顺序执行。耐久运行期间保持系统显示比例和测试窗口。原始输出位于 `test-results/phase-8/`。 [指标、提示词及实验限制](docs/OPTIMIZATION.md)
+
+```powershell
+pnpm exec playwright test --config playwright.optimization.config.ts companion.spec.ts
+pnpm exec playwright test --config playwright.optimization.config.ts narrow.spec.ts
+pnpm exec playwright test --config playwright.optimization.config.ts endurance.spec.ts
+```
+
+五类 PDF 解析实验复用阶段 2 和 3 的授权样本以及阶段 4 自制夹具。OpenStax 教材只截取 1.3 节，三份补充样本生成独立的测试副本。浏览器实验以本机样本模拟文件读取，继续使用项目自带的 PDF.js Worker、字体、测量和索引模块。
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path '.tmp/pdf-test-tools').Path
+python tests/fixtures/optimization.py
+pnpm exec playwright test --config playwright.parser.config.ts
 ```

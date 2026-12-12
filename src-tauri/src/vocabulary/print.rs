@@ -1,18 +1,34 @@
 use std::{
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tempfile::{Builder, TempDir};
 
 use super::{choose_file, export::Sheet};
 use crate::error::{AppError, CommandError};
 
 const LABEL: &str = "vocabulary-print";
+const PART_ROWS: usize = 128;
+mod merge;
 
 #[derive(Default)]
-pub struct Preview(Mutex<Option<Arc<Sheet>>>);
+pub struct Preview(Mutex<Option<Session>>);
+
+struct Session {
+    sheet: Arc<Sheet>,
+    pdf: Option<PdfExport>,
+}
+
+struct PdfExport {
+    files: Arc<TempDir>,
+    target: PathBuf,
+    next: usize,
+    busy: bool,
+}
 
 impl Preview {
     pub fn closed(&self, label: &str) {
@@ -34,7 +50,10 @@ pub fn open(app: &AppHandle, data: Arc<Sheet>) -> Result<(), AppError> {
             }
             return Err(AppError::Vocabulary("vocabulary_preview_open"));
         }
-        *state = Some(data);
+        *state = Some(Session {
+            sheet: data,
+            pdf: None,
+        });
     }
     let window = WebviewWindowBuilder::new(
         app,
@@ -53,35 +72,156 @@ pub fn open(app: &AppHandle, data: Arc<Sheet>) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-pub fn vocabulary_preview(window: WebviewWindow) -> Result<Arc<Sheet>, CommandError> {
+pub fn vocabulary_preview(
+    window: WebviewWindow,
+    part: usize,
+    full: bool,
+) -> Result<Chunk, CommandError> {
     authorized(&window)?;
-    window
-        .state::<Preview>()
-        .0
-        .lock()
-        .map_err(|_| AppError::Internal)?
-        .clone()
-        .ok_or_else(|| AppError::Vocabulary("vocabulary_empty").into())
+    let preview = window.state::<Preview>();
+    let state = preview.0.lock().map_err(|_| AppError::Internal)?;
+    let sheet = &state
+        .as_ref()
+        .ok_or(AppError::Vocabulary("vocabulary_empty"))?
+        .sheet;
+    let parts = sheet.rows.len().div_ceil(PART_ROWS);
+    if part >= parts {
+        return Err(AppError::Vocabulary("vocabulary_print").into());
+    }
+    let rows = if full {
+        sheet.rows.as_slice()
+    } else {
+        &sheet.rows[part * PART_ROWS..(part.saturating_add(1) * PART_ROWS).min(sheet.rows.len())]
+    };
+    Ok(Chunk {
+        count: sheet.rows.len(),
+        parts,
+        rows: rows.to_vec(),
+        notices: if full || part + 1 == parts {
+            sheet.notices.clone()
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+#[derive(Serialize)]
+pub struct Chunk {
+    count: usize,
+    parts: usize,
+    rows: Vec<Vec<String>>,
+    notices: Vec<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Output {
-    Pdf,
+    BeginPdf,
+    PartPdf,
+    FinishPdf,
+    AbortPdf,
     Preview,
     System,
 }
 
 #[tauri::command]
-pub async fn vocabulary_print(window: WebviewWindow, action: Output) -> Result<bool, CommandError> {
+pub async fn vocabulary_print(
+    window: WebviewWindow,
+    action: Output,
+    part: Option<usize>,
+) -> Result<bool, CommandError> {
     authorized(&window)?;
     #[cfg(windows)]
-    return windows::output(window, action).await.map_err(Into::into);
+    return output(window, action, part).await.map_err(Into::into);
     #[cfg(not(windows))]
     {
-        let _ = action;
+        let _ = (action, part);
         Err(AppError::Vocabulary("vocabulary_print").into())
     }
+}
+
+#[cfg(windows)]
+async fn output(
+    window: WebviewWindow,
+    action: Output,
+    part: Option<usize>,
+) -> Result<bool, AppError> {
+    let preview = window.state::<Preview>();
+    let error = || AppError::Vocabulary("vocabulary_print");
+    match action {
+        Output::BeginPdf => {
+            let Some(target) = choose_file(window.clone(), "pdf").await? else {
+                return Ok(false);
+            };
+            let path = target.parent().ok_or_else(error)?;
+            let files = Arc::new(
+                Builder::new()
+                    .prefix(".englishreader-print-")
+                    .tempdir_in(path)?,
+            );
+            let mut state = preview.0.lock().map_err(|_| AppError::Internal)?;
+            let session = state.as_mut().ok_or_else(error)?;
+            if session.pdf.is_some() {
+                return Err(error());
+            }
+            session.pdf = Some(PdfExport {
+                files,
+                target,
+                next: 0,
+                busy: false,
+            });
+        }
+        Output::PartPdf => {
+            let number = part.ok_or_else(error)?;
+            let files = {
+                let mut state = preview.0.lock().map_err(|_| AppError::Internal)?;
+                let session = state.as_mut().ok_or_else(error)?;
+                let export = session.pdf.as_mut().ok_or_else(error)?;
+                if export.busy
+                    || export.next != number
+                    || number >= session.sheet.rows.len().div_ceil(PART_ROWS)
+                {
+                    return Err(error());
+                }
+                export.busy = true;
+                Arc::clone(&export.files)
+            };
+            let result =
+                windows::pdf(window.clone(), files.path().join(format!("{number}.pdf"))).await;
+            let mut state = preview.0.lock().map_err(|_| AppError::Internal)?;
+            let export = state
+                .as_mut()
+                .and_then(|s| s.pdf.as_mut())
+                .ok_or_else(error)?;
+            if !Arc::ptr_eq(&files, &export.files) {
+                return Err(error());
+            }
+            export.busy = false;
+            result?;
+            export.next += 1;
+        }
+        Output::FinishPdf => {
+            let export = {
+                let mut state = preview.0.lock().map_err(|_| AppError::Internal)?;
+                let session = state.as_mut().ok_or_else(error)?;
+                let export = session.pdf.as_ref().ok_or_else(error)?;
+                if export.busy || export.next != session.sheet.rows.len().div_ceil(PART_ROWS) {
+                    return Err(error());
+                }
+                session.pdf.take().ok_or_else(error)?
+            };
+            tauri::async_runtime::spawn_blocking(move || merge::save(export))
+                .await
+                .map_err(print_error)??;
+        }
+        Output::AbortPdf => {
+            if let Some(session) = preview.0.lock().map_err(|_| AppError::Internal)?.as_mut() {
+                session.pdf = None;
+            }
+        }
+        Output::Preview | Output::System => windows::dialog(window.clone(), action).await?,
+    }
+    Ok(true)
 }
 
 fn authorized(window: &WebviewWindow) -> Result<(), CommandError> {
@@ -105,97 +245,81 @@ mod windows {
     };
 
     use ::windows::core::{Interface, PCWSTR};
-    use tempfile::Builder;
     use tokio::sync::oneshot;
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, PrintToPdfCompletedHandler};
 
     use super::*;
 
-    pub async fn output(window: WebviewWindow, action: Output) -> Result<bool, AppError> {
-        if let Output::Pdf = action {
-            let Some(path) = choose_file(window.clone(), "pdf").await? else {
-                return Ok(false);
-            };
-            let temporary = Builder::new()
-                .prefix(".englishreader-export-")
-                .suffix(".pdf")
-                .tempfile_in(
-                    path.parent()
-                        .ok_or(AppError::Vocabulary("vocabulary_export"))?,
-                )?
-                .into_temp_path();
-            let target: Vec<u16> = temporary.as_os_str().encode_wide().chain([0]).collect();
-            let (send, receive) = oneshot::channel();
-            let send = Arc::new(Mutex::new(Some(send)));
-            window
-                .with_webview(move |webview| {
-                    let completed = Arc::clone(&send);
-                    let handler =
-                        PrintToPdfCompletedHandler::create(Box::new(move |status, success| {
-                            let result = status.map_err(print_error).and_then(|()| {
-                                if success {
-                                    Ok(())
-                                } else {
-                                    Err(AppError::Vocabulary("vocabulary_print"))
-                                }
-                            });
-                            if let Ok(mut sender) = completed.lock()
-                                && let Some(sender) = sender.take()
-                            {
-                                let _ = sender.send(result);
+    pub async fn pdf(window: WebviewWindow, path: PathBuf) -> Result<(), AppError> {
+        let target: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let (send, receive) = oneshot::channel();
+        let send = Arc::new(Mutex::new(Some(send)));
+        window
+            .with_webview(move |webview| {
+                let completed = Arc::clone(&send);
+                let handler =
+                    PrintToPdfCompletedHandler::create(Box::new(move |status, success| {
+                        let result = status.map_err(print_error).and_then(|()| {
+                            if success {
+                                Ok(())
+                            } else {
+                                Err(AppError::Vocabulary("vocabulary_print"))
                             }
-                            Ok(())
-                        }));
-                    // Tauri dispatches this closure on the controller's COM/UI thread.
-                    let started = unsafe {
-                        (|| -> ::windows::core::Result<()> {
-                            let web: ICoreWebView2_7 =
-                                webview.controller().CoreWebView2()?.cast()?;
-                            let env: ICoreWebView2Environment6 = webview.environment().cast()?;
-                            let settings = env.CreatePrintSettings()?;
-                            settings.SetPageWidth(210.0 / 25.4)?;
-                            settings.SetPageHeight(297.0 / 25.4)?;
-                            settings.SetShouldPrintHeaderAndFooter(false)?;
-                            web.PrintToPdf(PCWSTR(target.as_ptr()), &settings, &handler)
-                        })()
-                    };
-                    if let Err(error) = started
-                        && let Ok(mut sender) = send.lock()
-                        && let Some(sender) = sender.take()
-                    {
-                        let _ = sender.send(Err(print_error(error)));
-                    }
-                })
-                .map_err(print_error)?;
-            tokio::time::timeout(Duration::from_secs(300), receive)
-                .await
-                .map_err(print_error)?
-                .map_err(print_error)??;
-            temporary
-                .persist(path)
-                .map_err(|error| AppError::File(error.error))?;
+                        });
+                        if let Ok(mut sender) = completed.lock()
+                            && let Some(sender) = sender.take()
+                        {
+                            let _ = sender.send(result);
+                        }
+                        Ok(())
+                    }));
+                // Tauri dispatches this closure on the controller's COM/UI thread.
+                let started = unsafe {
+                    (|| -> ::windows::core::Result<()> {
+                        let web: ICoreWebView2_7 = webview.controller().CoreWebView2()?.cast()?;
+                        let env: ICoreWebView2Environment6 = webview.environment().cast()?;
+                        let settings = env.CreatePrintSettings()?;
+                        settings.SetPageWidth(210.0 / 25.4)?;
+                        settings.SetPageHeight(297.0 / 25.4)?;
+                        settings.SetShouldPrintHeaderAndFooter(false)?;
+                        web.PrintToPdf(PCWSTR(target.as_ptr()), &settings, &handler)
+                    })()
+                };
+                if let Err(error) = started
+                    && let Ok(mut sender) = send.lock()
+                    && let Some(sender) = sender.take()
+                {
+                    let _ = sender.send(Err(print_error(error)));
+                }
+            })
+            .map_err(print_error)?;
+        tokio::time::timeout(Duration::from_secs(300), receive)
+            .await
+            .map_err(print_error)?
+            .map_err(print_error)??;
+        Ok(())
+    }
+
+    pub async fn dialog(window: WebviewWindow, action: Output) -> Result<(), AppError> {
+        let kind = if matches!(action, Output::System) {
+            COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM
         } else {
-            let kind = if matches!(action, Output::System) {
-                COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM
-            } else {
-                COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER
-            };
-            let (send, receive) = oneshot::channel();
-            window
-                .with_webview(move |webview| {
-                    // Print UI requires the same apartment as the WebView2 controller.
-                    let result = unsafe {
-                        (|| -> ::windows::core::Result<()> {
-                            let web: ICoreWebView2_16 =
-                                webview.controller().CoreWebView2()?.cast()?;
-                            web.ShowPrintUI(kind)
-                        })()
-                    };
-                    let _ = send.send(result.map_err(print_error));
-                })
-                .map_err(print_error)?;
-            receive.await.map_err(print_error)??;
-        }
-        Ok(true)
+            COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER
+        };
+        let (send, receive) = oneshot::channel();
+        window
+            .with_webview(move |webview| {
+                // Print UI requires the same apartment as the WebView2 controller.
+                let result = unsafe {
+                    (|| -> ::windows::core::Result<()> {
+                        let web: ICoreWebView2_16 = webview.controller().CoreWebView2()?.cast()?;
+                        web.ShowPrintUI(kind)
+                    })()
+                };
+                let _ = send.send(result.map_err(print_error));
+            })
+            .map_err(print_error)?;
+        receive.await.map_err(print_error)??;
+        Ok(())
     }
 }

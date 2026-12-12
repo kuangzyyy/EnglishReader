@@ -193,16 +193,40 @@ pub fn insert_answer(
     turn: i64,
     model: &str,
     context_ms: u64,
+    estimated_input: u64,
+    reserved_output: u32,
 ) -> Result<i64, AppError> {
     db.execute(
         "UPDATE chat_threads SET updated_at=unixepoch() WHERE id=?1",
         [thread],
     )?;
     db.execute(
-        "INSERT INTO chat_answers(turn_id,model,context_ms,state) VALUES(?1,?2,?3,'running')",
-        params![turn, model, context_ms as i64],
+        "INSERT INTO chat_answers(turn_id,model,context_ms,state,estimated_input,reserved_output)
+         VALUES(?1,?2,?3,'running',?4,?5)",
+        params![
+            turn,
+            model,
+            context_ms as i64,
+            estimated_input as i64,
+            reserved_output
+        ],
     )?;
     Ok(db.last_insert_rowid())
+}
+
+pub fn spent(db: &Connection, thread: i64) -> Result<(u64, u64), AppError> {
+    Ok(db
+        .prepare_cached(
+            "SELECT coalesce(sum(coalesce(a.input_tokens,a.estimated_input)),0),
+                coalesce(sum(coalesce(a.output_tokens,a.reserved_output)),0)
+         FROM chat_answers a JOIN chat_turns t ON t.id=a.turn_id WHERE t.thread_id=?1",
+        )?
+        .query_row([thread], |row| {
+            Ok((
+                row.get::<_, i64>(0)?.max(0) as u64,
+                row.get::<_, i64>(1)?.max(0) as u64,
+            ))
+        })?)
 }
 
 pub fn checkpoint(db: &Connection, id: i64, content: &str) -> Result<(), AppError> {

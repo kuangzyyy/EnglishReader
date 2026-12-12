@@ -1,5 +1,6 @@
 import { Download, Printer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toAppError } from "../../shared/ipc";
 import { vocabulary } from "./api";
 import type { Sheet } from "./api";
@@ -17,6 +18,10 @@ export function PrintPreview() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState(0);
+  const [progress, setProgress] = useState<number>();
+  const paper = useRef<HTMLElement>(null);
+  const cancelled = useRef(false);
   useEffect(() => {
     let current = true;
     void vocabulary.sheet().then(
@@ -32,19 +37,65 @@ export function PrintPreview() {
     };
   }, []);
 
+  async function render(loaded: Sheet) {
+    flushSync(() => setSheet(loaded));
+    if (paper.current) paper.current.scrollIntoView({ block: "start" });
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  }
+
+  function go(part: number) {
+    setBusy(true);
+    setError("");
+    void vocabulary
+      .sheet(part)
+      .then(
+        async (loaded) => {
+          await render(loaded);
+          setSelected(part);
+        },
+        (failure: unknown) => setError(toAppError(failure).message),
+      )
+      .finally(() => setBusy(false));
+  }
+
   function print(action: "pdf" | "preview" | "system") {
+    if (!sheet) return;
+    const original = sheet;
     setError("");
     setNotice("");
     setBusy(true);
+    cancelled.current = false;
     void (async () => {
       try {
-        await document.fonts.ready;
-        if ((await vocabulary.print(action)) && action === "pdf") {
-          setNotice("PDF 已保存。");
+        if (action === "pdf") {
+          if (!(await vocabulary.print("begin_pdf"))) return;
+          for (let part = 0; part < original.parts; part++) {
+            setProgress(part);
+            if (cancelled.current) break;
+            await render(await vocabulary.sheet(part));
+            if (cancelled.current) break;
+            await vocabulary.print("part_pdf", part);
+          }
+          setProgress(undefined);
+          if (cancelled.current) setNotice("已取消导出。");
+          else {
+            await vocabulary.print("finish_pdf");
+            setNotice("PDF 已保存。");
+          }
+        } else {
+          if (original.parts > 1) await render(await vocabulary.sheet(0, true));
+          await vocabulary.print(action);
         }
       } catch (failure) {
         setError(toAppError(failure).message);
       } finally {
+        if (action === "pdf")
+          await vocabulary.print("abort_pdf").catch(() => {});
+        setProgress(undefined);
+        setSheet(original);
         setBusy(false);
       }
     })();
@@ -77,15 +128,55 @@ export function PrintPreview() {
         >
           <Download size={16} aria-hidden /> 另存为 PDF
         </button>
-        {busy && <p role="status">正在准备打印内容…</p>}
+        {sheet && sheet.parts > 1 && (
+          <nav className="flex items-center gap-2" aria-label="预览分段">
+            <button
+              className="button"
+              type="button"
+              disabled={busy || selected === 0}
+              onClick={() => go(selected - 1)}
+            >
+              上一段
+            </button>
+            <span>
+              第 {selected + 1} / {sheet.parts} 段
+            </span>
+            <button
+              className="button"
+              type="button"
+              disabled={busy || selected + 1 === sheet.parts}
+              onClick={() => go(selected + 1)}
+            >
+              下一段
+            </button>
+          </nav>
+        )}
+        {busy && (
+          <p role="status">
+            {sheet && progress !== undefined
+              ? `正在生成第 ${progress + 1} / ${sheet.parts} 段…`
+              : "正在准备打印内容…"}
+          </p>
+        )}
+        {progress !== undefined && (
+          <button
+            className="button"
+            type="button"
+            onClick={() => {
+              cancelled.current = true;
+            }}
+          >
+            取消导出
+          </button>
+        )}
         {notice && <p role="status">{notice}</p>}
         {error && <p role="alert">{error}</p>}
       </header>
       {!sheet && !error && <p role="status">正在排版生词表…</p>}
       {sheet && (
-        <article className="print-paper" aria-label="A4 生词表">
+        <article ref={paper} className="print-paper" aria-label="A4 生词表">
           <h1>生词表</h1>
-          <p>共 {sheet.rows.length.toLocaleString("zh-CN")} 个单词</p>
+          <p>共 {sheet.count.toLocaleString("zh-CN")} 个单词</p>
           <div className="print-table" role="table" aria-label="单词和释义">
             <div className="print-grid print-heading" role="row">
               <strong role="columnheader">英文单词</strong>
@@ -113,12 +204,14 @@ export function PrintPreview() {
               ),
             )}
           </div>
-          <section className="print-notices" aria-label="词典授权说明">
-            <h2>词典授权说明</h2>
-            {sheet.notices.map((note, index) => (
-              <p key={index}>{note}</p>
-            ))}
-          </section>
+          {sheet.notices.length > 0 && (
+            <section className="print-notices" aria-label="词典授权说明">
+              <h2>词典授权说明</h2>
+              {sheet.notices.map((note, index) => (
+                <p key={index}>{note}</p>
+              ))}
+            </section>
+          )}
         </article>
       )}
     </main>

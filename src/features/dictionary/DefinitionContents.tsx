@@ -68,7 +68,17 @@ function PronunciationControls({
               </button>
               <span>
                 {ipa.length
-                  ? ipa.map((item) => item.ipa).join(" · ")
+                  ? ipa
+                      .map(
+                        (item) =>
+                          item.ipa +
+                          (item.source === "cmudict"
+                            ? "（CMUdict 转写）"
+                            : item.source === "espeak"
+                              ? "（算法生成）"
+                              : ""),
+                      )
+                      .join(" · ")
                   : "暂无音标"}
               </span>
             </div>

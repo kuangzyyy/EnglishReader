@@ -110,8 +110,14 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
   const dpi = Number(process.env.ENGLISHREADER_EXPECT_WINDOW_DPI ?? "96");
   const key = "reader-fixture-" + randomBytes(18).toString("hex");
   const mock = await startMock(key);
-  mock.options.translateSentence = (batch, id, english) =>
-    `测试译文 ${batch.batch}/${id}。${english.includes("Translation length") ? "中文测试段落用于检验两侧版面长度不同。".repeat(28) : "用于本地索引校验。"}`;
+  mock.options.translateSentence = (batch, id, english) => {
+    const references =
+      english.match(/\b\d+(?:\.\d+)+\b|[+−-]\s*π\s*[/⁄∕]\s*\d+/g) ?? [];
+    const text = english.includes("Translation length")
+      ? "中文测试段落用于检验两侧版面长度不同。".repeat(28)
+      : "用于本地索引校验。";
+    return `测试译文 ${batch.batch}/${id}。${text}${references.join(" ")}`;
+  };
   await mkdir(output, { recursive: true });
   const metrics: Record<string, unknown> = { dpi };
   let app = await launch();
@@ -693,7 +699,7 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
     await expect(page.getByRole("dialog", { name: "单词释义" })).toBeVisible();
     await expect(
       page.getByRole("region", { name: "AI 当前语境释义" }),
-    ).toContainText("模拟词义");
+    ).toHaveCount(0);
     await page.keyboard.press("Escape");
     const changed = execFileSync("python", [
       "-c",

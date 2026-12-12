@@ -183,6 +183,57 @@ export function AiSettings() {
                   />
                 </label>
               ))}
+              {(
+                [
+                  [
+                    "chatInputTokens",
+                    "伴读建议输入上限",
+                    512,
+                    2_000_000,
+                    "4096",
+                  ],
+                  [
+                    "chatHistoryTokens",
+                    "伴读历史 Token 上限",
+                    0,
+                    2_000_000,
+                    "2048",
+                  ],
+                  [
+                    "chatSessionTokens",
+                    "每个会话的 Token 预算",
+                    256,
+                    1_000_000_000,
+                    "不限",
+                  ],
+                  [
+                    "chatSessionCost",
+                    "每个会话的费用预算",
+                    0.000001,
+                    1_000_000,
+                    "不限",
+                  ],
+                ] as const
+              ).map(([name, label, min, max, placeholder]) => (
+                <label key={name} className="grid gap-1">
+                  {label}
+                  <input
+                    className="field"
+                    type="number"
+                    min={min}
+                    max={max}
+                    step={name === "chatSessionCost" ? "any" : "1"}
+                    value={profile[name] ?? ""}
+                    placeholder={placeholder}
+                    onChange={(event) =>
+                      update(
+                        name,
+                        event.target.value ? event.target.valueAsNumber : null,
+                      )
+                    }
+                  />
+                </label>
+              ))}
             </div>
             <p className="mt-2 text-sm text-muted">
               费用使用你填写单价时采用的同一货币单位。

@@ -11,7 +11,10 @@ def make(name, lines):
     pdf.setTitle(name)
     pdf.setFont('Helvetica', 13)
     for index, line in enumerate(lines):
-        pdf.drawString(55, 710 - index * 19, line)
+        if index and index % 28 == 0:
+            pdf.showPage()
+            pdf.setFont('Helvetica', 13)
+        pdf.drawString(55, 710 - (index % 28) * 19, line)
     pdf.save()
 
 make('Translation Context Fixture', [
@@ -23,13 +26,22 @@ make('Translation Context Fixture', [
 ])
 make('Translation Queue Fixture', [
     f'The monitoring station measured erosion during trial {number + 1}.'
-    for number in range(24)
+    for number in range(140)
 ])
+for name in ('Checkpoint', 'Budget cancellation', 'In-flight cancellation'):
+    make(f'Translation {name} Fixture', [
+        f'The instrument logged a new temperature reading in trial {number + 1}.'
+        for number in range(86 if name == 'Checkpoint' else 4)
+    ])
 make('Translation Local Model Fixture', [
     'The company launched a project.',
     'The rocket launched yesterday.',
     'The LIDAR sensor picked up weak echoes.',
     'Dr. Reed said the data showed a 2 kW load, which the test confirmed.'
+])
+make('Translation Figure Fidelity Fixture', [
+    'The graph in Figure 1.34 shifts to the left.',
+    'The tangent curve is periodic.',
 ])
 
 double = canvas.Canvas(str(output / 'Translation AI Paper Fixture.pdf'), pagesize=letter, invariant=1)

@@ -684,3 +684,86 @@ Mock 收到的总请求分别为 41 和 6 次，均归属明确发送、继续�
 |   26 | Windows 发布版构建和桌面流程 | 通过           | 从构建目录运行发布程序完成桌面验收，并生成 NSIS 安装包               |
 
 离线测试隔离应用的外部访问并关闭模型服务。Windows 系统网卡保持原状态。公共服务没有收到测试请求。
+
+## 阶段 8 · 0.9.0
+
+以下 Windows 测试于北京时间 2026-12-12 至 2026-12-13 执行。
+
+Windows x64 发布程序已构建。全文翻译仅缓存正文句译，自动单词语境释义已退出处理流程。双击查句和中英对照继续读取本地缓存。迁移 8 保留有原文对应的旧句译、历史用量、伴读、阅读状态和生词。词典弹窗立即使用本地结果，发音保持离线。伴读增加输入、历史及会话预算。A4 导出分卷排版和合并，减少万词 PDF 的工作集峰值。完整提示词、前后差异和实验条件见 [优化报告](OPTIMIZATION.md)。
+
+### 执行结果
+
+| 命令或原生测试套件                                                                                  | 实际结果                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`、`pnpm lint`、`pnpm typecheck`                                                  | 均通过                                                                                                                                                |
+| `pnpm test`                                                                                         | 7 个文件、25 项 Vitest 通过                                                                                                                           |
+| `pnpm test:e2e`                                                                                     | 2 项 Playwright 浏览器集成通过。对无法读取浏览器缓存的执行环境，清理测试进程后沿用本机缓存重跑                                                        |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check`                                   | 通过                                                                                                                                                  |
+| `cargo check --offline --locked --manifest-path src-tauri/Cargo.toml --all-targets`                 | 通过                                                                                                                                                  |
+| `cargo clippy --offline --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | 通过                                                                                                                                                  |
+| `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml`                                | 31 项通过，覆盖 SQLite 容量回滚、缩写依据、单条补译及图号和分数校验                                                                                   |
+| `pnpm desktop:build`                                                                                | Windows x64 发布程序及 NSIS 安装包生成，Vite 保留伴读分块大小提示                                                                                     |
+| `pnpm test:desktop`、`pnpm test:windows`                                                            | 桌面导航及 96/144 DPI 书架回归通过。96 DPI 首轮原生拖放超时，复测选中实际可见的窗口落点完成 OLE 导入                                                  |
+| `pnpm test:analysis`、`pnpm test:dictionary`                                                        | 真实 Windows 96/144 DPI 的解析、定位、选词与发音回归通过                                                                                              |
+| `pnpm exec playwright test --config playwright.translation.config.ts`                               | 队列和兼容性 Mock、密集文档、两 DPI 准入与短样本真实模型通过。最终从零运行完成 OpenStax 352/352，UniGen 688/695、密集文档 597/601，两份仍保持预览准入 |
+| `pnpm exec playwright test --config playwright.reading.config.ts`                                   | 两 DPI 的句译、双向定位、缓存和 96 DPI 大文档通过。新增保真校验后，模拟译文补回省略的图号和数学标记，最终 96 DPI 原断言复跑通过                       |
+| `pnpm exec playwright test --config playwright.companion.config.ts`                                 | 真实 96/144 DPI Mock 通过，最终 NSIS 对应程序的本机真实模型 10 轮回归通过                                                                             |
+| `pnpm exec playwright test --config playwright.vocabulary.config.ts`                                | 96/144 DPI 各 4 项通过，包括原生保存和系统打印、离线、万词校验与导出取消                                                                              |
+| `pnpm exec playwright test --config playwright.optimization.config.ts companion.spec.ts`            | 1 项真实 Windows 100 轮 Mock 伴读通过，保存主要界面截图                                                                                               |
+| `pnpm exec playwright test --config playwright.optimization.config.ts narrow.spec.ts`               | 1 项通过，桌面客户区 680 × 514，验证七个主要视图和核心控件                                                                                            |
+| `pnpm exec playwright test --config playwright.parser.config.ts`                                    | 五类 PDF 提取和 14 对阅读顺序锚点通过，关闭阅读器后 Canvas 尺寸归零                                                                                   |
+| `pnpm exec playwright test --config playwright.optimization.config.ts endurance.spec.ts`            | 切换系统 DPI 时查词弹窗关闭，首轮失败。固定 96 DPI 后按用户要求停止，最后采样 71.70 分钟、6,990 次文档切换                                            |
+
+Windows 回归使用最终 NSIS 对应程序，核对相同的可执行文件 SHA-256，在实际 96 和 144 DPI 下通过。144 DPI 回归后恢复到原显示比例。模拟离线通过 WebView2 禁止外部请求并停用回环服务或密钥，保持系统网卡原配置。原始 JSON、WAV、截图和命令输出位于 `test-results/phase-8/`。应用源中包含测试配置及夹具脚本。
+
+### 真实 Windows 界面
+
+| 界面                         | 文件                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| 本地书架                     | `test-results/phase-8/library.png`                                                                                            |
+| PDF 原文和工具栏             | `test-results/phase-8/reader.png`                                                                                             |
+| 本地词典与收藏               | `test-results/phase-8/dictionary.png`                                                                                         |
+| 中英对照                     | `test-results/phase-8/bilingual.png`                                                                                          |
+| 通用 AI 伴读                 | `test-results/phase-8/companion.png`                                                                                          |
+| AI 设置                      | `test-results/phase-8/settings.png`                                                                                           |
+| 生词本                       | `test-results/phase-8/vocabulary/vocabulary-10000.png`                                                                        |
+| A4 预览和 Windows 打印对话框 | `test-results/phase-8/exact-96-vocabulary/a4-print-preview.png`、`test-results/phase-8/exact-96-vocabulary/windows-print.png` |
+| 680 × 514 窄窗口的七个视图   | `test-results/phase-8/narrow/`                                                                                                |
+
+### 阶段 8 逐项验收
+
+| 序号 | 验收项                | 结果     | 证据或缺口                                                                                        |
+| ---: | --------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+|    1 | 移除自动单词语境释义  | 通过     | 出队、请求协议、词典弹窗和缓存接口均移除，旧词级目标经迁移清理                                    |
+|    2 | 全文翻译与句子映射    | 通过     | 模型提取批次目标均为句子，发布版 Mock 和真实模型验证                                              |
+|    3 | 本地真实词典查词      | 通过     | 96/144 DPI 真实词典弹窗，脱离模型服务可读                                                         |
+|    4 | 双击读缓存            | 通过     | 双击显示 SQLite 中的译文并统计零新增请求                                                          |
+|    5 | 中英对照              | 通过     | 两 DPI 同步定位、跨页句、不同阅读状态和缓存                                                       |
+|    6 | 翻译质量维持          | 部分通过 | 短样本保持代表性语义。教材三条错配在最终样本中已纠正，长文仍有未译片段                            |
+|    7 | 全文译文覆盖          | 部分通过 | 最终 42/42 短样本通过，长文空书架首次运行分别为教材 352/352、密集文档 597/601、UniGen 688/695     |
+|    8 | 句译映射              | 部分通过 | 通过独立编号、乱序、截断和错图号仅补译回归，教材三条平移句已纠正，仍缺长文完整语义真值            |
+|    9 | 直调同模型公平对照    | 通过     | 五类目标与直调逐条一致，分别比较普通和编号翻译。队列等待和预热条件影响耗时，单独标注              |
+|   10 | Token 分析与优化      | 通过     | 真实 usage、对照目标差异和 Mock 估算分别报告                                                      |
+|   11 | 伴读保持通用问答      | 通过     | 相同真实模型完成词语、语法、数学、代码与多轮追问                                                  |
+|   12 | 伴读零隐式请求        | 通过     | 切换、引用、格式化及阅读手势检查零请求                                                            |
+|   13 | 上下文有界            | 通过     | 100 轮 Mock，服务实收 100 次，历史滚动窗口，完整历史仍可查看                                      |
+|   14 | 可配置模型与 Token    | 通过     | 设置页可配模型、上下文、输出、输入目标、历史预算及会话限额                                        |
+|   15 | 查词响应优化          | 通过     | 96 DPI 首次 525.70 → 28.70 ms，16 次点击 P95 525.40 → 9.30 ms。最终 144 DPI P95 10.30 ms          |
+|   16 | 单击、双击和选区      | 通过     | 两 DPI 查词、快速点击、两击查句、拖选及复制                                                       |
+|   17 | 普通阅读内存优化      | 部分通过 | 同设备两个样本 Canvas 峰值 10 → 3，工作集峰值分别降 1.4% 和 4.2%，中位数上升并超过目标            |
+|   18 | 万词 PDF 导出内存优化 | 部分通过 | 峰值下降 72.4%，保存耗时和文件增大，峰值仍在十进制 1 GB 之上                                      |
+|   19 | 审查并改进本地词典    | 部分通过 | 固定样本覆盖统计及去噪已完成，中文释义覆盖保持，缺少系统性逐义评测                                |
+|   20 | 英美音标调研及改进    | 部分通过 | 来源分开并带标记，覆盖增加，多音词词性关联和准确率人工核对有限                                    |
+|   21 | 英美发音替代评估      | 部分通过 | eSpeak、Piper 英美合成实测，SAPI 五种声线试合成，真人样本逐条查授权，听感盲评待测                 |
+|   22 | PDF 解析问题处理      | 部分通过 | 回归通过，五类解析及 14 对顺序核对通过，已知公式、混合版式修复待补                                |
+|   23 | 主要界面 UI           | 通过     | 主要页面和 680 × 514 窗口通过，七个窄窗口视图及核心控件有截图                                     |
+|   24 | 旧数据库和缓存        | 通过     | 旧版库启动与 v7 夹具双验证，历史用量、收藏、伴读样本保留                                          |
+|   25 | 密钥及用户数据安全    | 部分通过 | 本地凭据、受控文件、参数化 SQL、Markdown 和回环请求审查通过，缺少真实远程证书实测                 |
+|   26 | 第三方资源授权        | 通过     | 已附实际分发的词典、IPA、发音源码及 PDF 合并组件材料                                              |
+|   27 | 异常恢复与耐久        | 部分通过 | 异常恢复用例通过，两小时耐久按用户要求停止。最后采样为 71.70 分钟，未执行本轮终点断言和数据库检查 |
+|   28 | 简洁独立生词本        | 通过     | 收藏不依赖文档，正常搜索、删除、发音、原生导出和打印                                              |
+|   29 | 基础阅读零 API        | 通过     | 回环计数验证翻页、查词、查句、对照及收藏新增请求为零                                              |
+|   30 | 既有测试回归          | 通过     | 基础、书架、解析、词典、翻译、阅读、伴读和生词本适用回归通过，补充长文实测另列                    |
+|   31 | Windows 发布构建      | 通过     | NSIS x64 47,255,993 B，SHA-256 见优化报告                                                         |
+|   32 | 真实 Windows 桌面     | 通过     | 发布程序完成 96/144 DPI 真实桌面功能回归，净机安装属于正式发布验证                                |
+|   33 | 优化报告和原始数据    | 通过     | 真实采样、取消时间、性能缺口和机器可读记录齐全，完整原始文件位于测试输出目录                      |

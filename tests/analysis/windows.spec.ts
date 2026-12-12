@@ -18,7 +18,10 @@ import {
 const exec = promisify(execFile);
 const stage = resolve(".tmp/pdf-stage2");
 const output = resolve("test-results/phase-2");
-const exe = resolve("src-tauri/target/release/englishreader.exe");
+const exe = resolve(
+  process.env.ENGLISHREADER_TEST_EXE ??
+    "src-tauri/target/release/englishreader.exe",
+);
 const endpoint = "http://127.0.0.1:9224";
 const powershell = (command: string) =>
   exec("powershell.exe", [

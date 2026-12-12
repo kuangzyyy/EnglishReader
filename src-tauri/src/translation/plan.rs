@@ -1,23 +1,27 @@
-use super::config::{Profile, hash};
+use super::{
+    config::{Profile, hash},
+    literal,
+};
 use crate::{error::AppError, storage::analysis::VERSION};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
+
+pub const MAX_TARGETS: usize = 96;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Material {
     pub text: String,
-    pub context: String,
     pub before: String,
     pub after: String,
     pub section: String,
-    pub offset: Option<usize>,
     pub chapter: String,
+    #[serde(default)]
+    pub paragraph: String,
 }
 pub struct Target {
     pub key: String,
-    pub kind: &'static str,
     pub hash: String,
     pub parts: Vec<Material>,
     pub preserved: Option<String>,
@@ -28,12 +32,13 @@ pub struct Scope {
     pub pages: u32,
     pub characters: u64,
     pub sentences: usize,
-    pub words: usize,
     pub scan_pages: Vec<u32>,
     pub graphic_pages: Vec<u32>,
     pub formulae: usize,
     #[serde(default)]
     pub preserved_credits: usize,
+    #[serde(default)]
+    pub preserved_data: usize,
     pub unreadable: usize,
 }
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -104,43 +109,32 @@ fn utf16(slice: &[u16], from: usize, to: usize) -> Result<String, AppError> {
         .ok_or(AppError::Ai("ai_index"))
 }
 
-fn word_hash(sentence: &str, offset: usize, text: &str, word: &str) -> String {
-    hash(&format!("{sentence}\n{offset}\n{text}\n{word}"))
+pub fn sentence_text(db: &Connection, doc: i64, id: &str) -> Result<Option<String>, AppError> {
+    let row = db
+        .prepare_cached(
+            "SELECT s.offset_from,s.offset_to,json_extract(p.data,'$.text')
+         FROM analysis_sentences s JOIN analysis_paragraphs p ON p.id=s.paragraph_id
+         WHERE p.document_id=?1 AND p.parser_version=?2 AND s.id=?3",
+        )?
+        .query_row(params![doc, VERSION, id], |row| {
+            Ok((
+                row.get::<_, u32>(0)?,
+                row.get::<_, u32>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .optional()?;
+    row.map(|(from, to, paragraph)| {
+        utf16(
+            &paragraph.encode_utf16().collect::<Vec<_>>(),
+            from as usize,
+            to as usize,
+        )
+    })
+    .transpose()
 }
 
-pub fn current_hash(
-    db: &Connection,
-    doc: i64,
-    target: &str,
-    kind: &str,
-) -> Result<Option<String>, AppError> {
-    let row = db.query_row(
-        "SELECT s.id,s.offset_from,s.offset_to,json_extract(p.data,'$.text'),NULL,NULL
-         FROM analysis_sentences s JOIN analysis_paragraphs p ON p.id=s.paragraph_id
-         WHERE p.document_id=?1 AND p.parser_version=?2 AND ?4='sentence' AND s.id=?3
-         UNION ALL SELECT s.id,s.offset_from,s.offset_to,json_extract(p.data,'$.text'),w.offset_from,w.offset_to
-         FROM analysis_words w JOIN analysis_sentences s ON s.id=w.sentence_id
-         JOIN analysis_paragraphs p ON p.id=s.paragraph_id
-         WHERE p.document_id=?1 AND p.parser_version=?2 AND ?4='word' AND w.id=?3",
-        params![doc, VERSION, target, kind],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?, row.get::<_, u32>(2)?, row.get::<_, String>(3)?,
-            row.get::<_, Option<u32>>(4)?, row.get::<_, Option<u32>>(5)?)),
-    ).optional()?;
-    let Some((id, from, to, paragraph, a, b)) = row else {
-        return Ok(None);
-    };
-    let raw: Vec<u16> = paragraph.encode_utf16().collect();
-    let text = utf16(&raw, from as usize, to as usize)?;
-    let fingerprint = if let (Some(a), Some(b)) = (a, b) {
-        // The occurrence fingerprint includes its original position and whole sentence.
-        let word = utf16(&raw, a as usize, b as usize)?;
-        word_hash(&id, a as usize, &text, &word)
-    } else {
-        hash(&text)
-    };
-    Ok(Some(fingerprint))
-}
-pub fn load(db: &Connection, doc: i64, profile: &Profile) -> Result<Plan, AppError> {
+pub fn load(db: &Connection, doc: i64) -> Result<Plan, AppError> {
     let (title, fingerprint, pages, characters, indexed, error) = db
         .query_row(
             "SELECT d.title,d.sha256,d.page_count,a.characters,a.indexed,a.error FROM documents d \
@@ -188,11 +182,9 @@ pub fn load(db: &Connection, doc: i64, profile: &Profile) -> Result<Plan, AppErr
     }
     let mut q = db.prepare("SELECT id,json_extract(data,'$.kind'),json_extract(data,'$.text'),page_from FROM analysis_paragraphs WHERE document_id=?1 AND parser_version=?2 ORDER BY ordinal")?;
     let mut sentences = db.prepare("SELECT id,offset_from,offset_to FROM analysis_sentences WHERE paragraph_id=?1 ORDER BY ordinal")?;
-    let mut words = db.prepare("SELECT id,offset_from,offset_to FROM analysis_words WHERE sentence_id=?1 ORDER BY offset_from,id")?;
     let mut targets = Vec::new();
     let mut chapter = String::new();
     let mut front_matter = true;
-    let cap = (profile.output_tokens.saturating_sub(100) as usize * 2).clamp(120, 480);
     for row in q.query_map(params![doc, VERSION], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -223,7 +215,7 @@ pub fn load(db: &Connection, doc: i64, profile: &Profile) -> Result<Plan, AppErr
         }
         let data: Vec<u16> = text.encode_utf16().collect();
         let ranges: Vec<_> = sentences
-            .query_map([paragraph], |r| {
+            .query_map([&paragraph], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, u32>(1)? as usize,
@@ -251,76 +243,28 @@ pub fn load(db: &Connection, doc: i64, profile: &Profile) -> Result<Plan, AppErr
                 .transpose()?
                 .unwrap_or_default();
             let material = Material {
-                text: String::new(),
-                context: String::new(),
-                before: tail(&previous, 120),
-                after: head(&following, 120),
+                text: value.clone(),
+                before: tail(&previous, 250),
+                after: head(&following, 250),
                 section: kind.clone(),
-                offset: None,
                 chapter: chapter.clone(),
+                paragraph: paragraph.clone(),
             };
-            let preserved =
+            let mut preserved =
                 (front_matter && is_author_list(&value)).then(|| format!("作者：{value}"));
             if preserved.is_some() {
                 scope.preserved_credits += 1;
+            } else if literal::preserve(&value, &kind) {
+                preserved = Some(value.clone());
+                scope.preserved_data += 1;
             }
-            let fragments = if preserved.is_some() {
-                vec![value.clone()]
-            } else {
-                segment(&value, cap)
-            };
-            let parts = fragments
-                .iter()
-                .enumerate()
-                .map(|(n, fragment)| {
-                    let mut part = material.clone();
-                    part.text = fragment.clone();
-                    if n > 0 {
-                        part.before = tail(&fragments[n - 1], 120);
-                    }
-                    if let Some(next) = fragments.get(n + 1) {
-                        part.after = head(next, 120);
-                    }
-                    part
-                })
-                .collect();
             targets.push(Target {
                 key: id.clone(),
-                kind: "sentence",
                 hash: hash(&value),
-                parts,
+                parts: vec![material],
                 preserved,
             });
             scope.sentences += 1;
-            for word in words.query_map([id], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, u32>(1)? as usize,
-                    r.get::<_, u32>(2)? as usize,
-                ))
-            })? {
-                let (key, a, b) = word?;
-                let spelling = utf16(&data, a, b)?;
-                if !english(&spelling) {
-                    continue;
-                }
-                let window = a.saturating_sub(180).max(*from);
-                let end = b.saturating_add(180).min(*to);
-                let mut part = material.clone();
-                part.offset = a.checked_sub(window);
-                part.context = String::from_utf16_lossy(
-                    data.get(window..end).ok_or(AppError::Ai("ai_index"))?,
-                );
-                part.text = spelling;
-                targets.push(Target {
-                    key,
-                    kind: "word",
-                    hash: word_hash(id, a, &value, &part.text),
-                    parts: vec![part],
-                    preserved: None,
-                });
-                scope.words += 1;
-            }
         }
     }
     if targets.is_empty() {
@@ -337,52 +281,57 @@ pub fn input_tokens(text: &str) -> u64 {
     let (ascii, other) = text.chars().fold((0_u64, 0_u64), |(a, u), c| {
         if c.is_ascii() { (a + 1, u) } else { (a, u + 1) }
     });
-    ascii.div_ceil(2) + other * 2 + 48
+    ascii.div_ceil(3) + other * 2 + 32
 }
-pub fn output_tokens(material: &Material, kind: &str) -> u64 {
-    if kind == "word" {
-        40
-    } else {
-        material.text.chars().count() as u64 / 2 + 28
+pub fn output_tokens(material: &Material) -> u64 {
+    material.text.chars().count() as u64 / 2 + 16
+}
+pub fn payload(tag: &str, title: &str, rows: &[&Material]) -> String {
+    let mut groups = Vec::new();
+    let mut from = 0;
+    let mut chapter = "";
+    while let Some(first) = rows.get(from) {
+        let until = (from + 1..rows.len())
+            .find(|&next| {
+                let previous = rows[next - 1];
+                let next = rows[next];
+                first.paragraph.is_empty()
+                    || first.paragraph != next.paragraph
+                    || previous.after != head(&next.text, 250)
+                    || next.before != tail(&previous.text, 250)
+            })
+            .unwrap_or(rows.len());
+        let targets: Vec<_> = rows[from..until]
+            .iter()
+            .enumerate()
+            .map(|(offset, item)| json!([from + offset + 1, item.text]))
+            .collect();
+        let mut group = json!({"section":first.section,"targets":targets});
+        if chapter != first.chapter {
+            chapter = &first.chapter;
+            group["chapter"] = json!(chapter);
+        }
+        if !first.before.is_empty() {
+            group["before"] = json!(first.before);
+        }
+        if !rows[until - 1].after.is_empty() {
+            group["after"] = json!(rows[until - 1].after);
+        }
+        groups.push(group);
+        from = until;
     }
+    json!({"batch":tag,"title":head(title, 120),"paragraphs":groups}).to_string()
 }
-pub fn payload(tag: &str, doc: i64, title: &str, rows: &[(&str, &Material)]) -> String {
-    let mut contexts = Vec::new();
-    let mut seen = HashMap::new();
-    let items: Vec<_> = rows
-        .iter()
-        .enumerate()
-        .map(|(n, (kind, item))| {
-            let key = (
-                &item.context,
-                &item.before,
-                &item.after,
-                &item.chapter,
-                &item.section,
-            );
-            let context = *seen.entry(key).or_insert_with(|| {
-                let index = contexts.len();
-                contexts.push(json!({"text":item.context,"before":item.before,
-                "after":item.after,"chapter":item.chapter,"section":item.section}));
-                index
-            });
-            json!({"id":n+1,"kind":if *kind=="word" {"w"} else {"s"},
-            "text":item.text,"positionUtf16":item.offset,"context":context})
-        })
-        .collect();
-    json!({"batch":tag,"document":doc,"title":head(title, 120),"context":contexts,"targets":items})
-        .to_string()
-}
-pub fn estimate(profile: &Profile, doc: i64, plan: &Plan) -> Estimate {
+pub fn estimate(profile: &Profile, plan: &Plan) -> Estimate {
     let mut output = Estimate::default();
     let mut rows = Vec::new();
     let mut expected = 0;
     let overhead = input_tokens(super::client::PROMPT);
-    let flush = |output: &mut Estimate, rows: &[(&str, &Material)], expected: u64| {
+    let flush = |output: &mut Estimate, rows: &[&Material], expected: u64| {
         if rows.is_empty() {
             return;
         }
-        output.input += overhead + input_tokens(&payload("b1000000", doc, &plan.title, rows));
+        output.input += overhead + input_tokens(&payload("b1000000", &plan.title, rows));
         output.output += expected + 32;
         output.batches += 1;
     };
@@ -391,11 +340,11 @@ pub fn estimate(profile: &Profile, doc: i64, plan: &Plan) -> Estimate {
             continue;
         }
         for part in &item.parts {
-            let cost = output_tokens(part, item.kind);
-            rows.push((item.kind, part));
-            let total = overhead + input_tokens(&payload("b1000000", doc, &plan.title, &rows));
+            let cost = output_tokens(part);
+            rows.push(part);
+            let total = overhead + input_tokens(&payload("b1000000", &plan.title, &rows));
             if rows.len() > 1
-                && (rows.len() > 36
+                && (rows.len() > MAX_TARGETS
                     || expected + cost + 32 > u64::from(profile.output_tokens)
                     || total + expected + cost + 32 > u64::from(profile.context_tokens))
             {
@@ -403,7 +352,7 @@ pub fn estimate(profile: &Profile, doc: i64, plan: &Plan) -> Estimate {
                 flush(&mut output, &rows, expected);
                 rows.clear();
                 expected = 0;
-                rows.push((item.kind, part));
+                rows.push(part);
             }
             expected += cost;
         }
@@ -424,47 +373,54 @@ pub fn split(material: &Material) -> Option<(Material, Material)> {
     let mut second = material.clone();
     first.text = pieces[0].clone();
     second.text = pieces[1..].join(" ");
-    first.after = head(&second.text, 120);
-    second.before = tail(&first.text, 120);
+    first.after = head(&second.text, 250);
+    second.before = tail(&first.text, 250);
     Some((first, second))
 }
-pub fn validate(content: &str, tag: &str, kinds: &[&str]) -> (BTreeMap<usize, String>, bool) {
+fn response_text(content: &str) -> Option<&str> {
     let original = content.trim();
-    let text = if let Some(rest) = original.strip_prefix("```") {
-        let Some((language, lines)) = rest.split_once('\n') else {
-            return (BTreeMap::new(), false);
-        };
+    if let Some(rest) = original.strip_prefix("```") {
+        let (language, lines) = rest.split_once('\n')?;
         if !matches!(language.trim(), "" | "json" | "JSON") {
-            return (BTreeMap::new(), false);
+            return None;
         }
-        let Some(lines) = lines.trim_end().strip_suffix("```") else {
-            return (BTreeMap::new(), false);
-        };
-        lines.trim()
+        Some(lines.trim_end().strip_suffix("```")?.trim())
     } else {
-        original
-    };
-    let Ok(object) = serde_json::from_str::<Value>(text) else {
-        return (BTreeMap::new(), false);
-    };
-    if object["batch"].as_str() != Some(tag) {
-        return (BTreeMap::new(), false);
+        Some(original)
     }
-    let Some(items) = object["items"].as_array() else {
+}
+
+pub fn validate(
+    content: &str,
+    tag: &str,
+    total: usize,
+    truncated: bool,
+) -> (BTreeMap<usize, String>, bool) {
+    let Some(text) = response_text(content) else {
         return (BTreeMap::new(), false);
+    };
+    let (items, mut flawless) = match serde_json::from_str::<Value>(text) {
+        Ok(object) if object["batch"].as_str() == Some(tag) => {
+            let flawless = object.as_object().is_some_and(|object| object.len() == 2);
+            let Some(items) = object["items"].as_array() else {
+                return (BTreeMap::new(), false);
+            };
+            (items.clone(), flawless)
+        }
+        Err(_) if truncated => (recover_rows(text, tag).unwrap_or_default(), false),
+        _ => return (BTreeMap::new(), false),
     };
     let mut good = BTreeMap::new();
     let mut seen = HashSet::new();
-    let mut flawless = object.as_object().is_some_and(|object| object.len() == 2);
-    for entry in items {
-        let Some(row) = entry.as_array().filter(|row| row.len() == 3) else {
+    for entry in &items {
+        let Some(row) = entry.as_array().filter(|row| row.len() == 2) else {
             flawless = false;
             continue;
         };
         let Some(id) = row[0]
             .as_u64()
             .and_then(|id| usize::try_from(id).ok())
-            .filter(|&id| id > 0 && id <= kinds.len())
+            .filter(|&id| id > 0 && id <= total)
         else {
             flawless = false;
             continue;
@@ -474,22 +430,96 @@ pub fn validate(content: &str, tag: &str, kinds: &[&str]) -> (BTreeMap<usize, St
             flawless = false;
             continue;
         }
-        let kind = kinds[id - 1];
-        let Some(value) = row[2].as_str().map(str::trim).filter(|s| {
-            let limit = if kind == "word" { 450 } else { 12_000 };
-            s.len() <= limit && s.chars().any(|ch| ('\u{3400}'..='\u{9fff}').contains(&ch))
-        }) else {
+        let Some(value) = row[1].as_str().map(str::trim).filter(|s| chinese(s)) else {
             flawless = false;
             continue;
         };
-        if row[1] != "ok" && !(kind == "word" && row[1] == "function") {
-            flawless = false;
-            continue;
-        }
         good.insert(id, value.to_owned());
     }
-    flawless &= good.len() == kinds.len();
+    flawless &= good.len() == total && !truncated;
     (good, flawless)
+}
+
+fn chinese(text: &str) -> bool {
+    text.len() <= 12_000
+        && text
+            .chars()
+            .any(|ch| ('\u{3400}'..='\u{9fff}').contains(&ch))
+}
+
+pub fn validate_single(
+    content: &str,
+    tag: &str,
+    truncated: bool,
+) -> (BTreeMap<usize, String>, bool) {
+    if truncated {
+        return (BTreeMap::new(), false);
+    }
+    let Some(text) = response_text(content) else {
+        return (BTreeMap::new(), false);
+    };
+    let decoded = serde_json::from_str::<Value>(text);
+    let answer = match &decoded {
+        Ok(Value::String(value)) => value.trim(),
+        Ok(Value::Object(object))
+            if object.len()
+                == 1 + usize::from(object.get("context").is_some_and(Value::is_object)) =>
+        {
+            let Some(value) = object
+                .get("translation")
+                .or_else(|| object.get("source"))
+                .and_then(Value::as_str)
+            else {
+                return (BTreeMap::new(), false);
+            };
+            value.trim()
+        }
+        Ok(_) => return validate(text, tag, 1, false),
+        Err(_) if text.starts_with(['{', '`']) || content.trim_start().starts_with("```") => {
+            return (BTreeMap::new(), false);
+        }
+        Err(_) => text,
+    };
+    if !chinese(answer) {
+        return (BTreeMap::new(), false);
+    }
+    (BTreeMap::from([(1, answer.to_owned())]), true)
+}
+
+pub fn single_payload(title: &str, material: &Material, reference: Option<(&str, &str)>) -> String {
+    let mut context = json!({"title":title,"chapter":material.chapter,"section":material.section,
+        "before":material.before,"after":material.after});
+    if let Some(reference) = reference {
+        context["reference"] = json!(reference);
+    }
+    format!(
+        "{{\"source\":{},\"context\":{context}}}",
+        json!(material.text)
+    )
+}
+
+fn recover_rows(text: &str, tag: &str) -> Option<Vec<Value>> {
+    fn take<T: serde::de::DeserializeOwned>(text: &str) -> Option<(T, &str)> {
+        let mut stream = serde_json::Deserializer::from_str(text).into_iter();
+        let value = stream.next()?.ok()?;
+        Some((value, text[stream.byte_offset()..].trim_start()))
+    }
+    let (field, rest) = take::<String>(text.strip_prefix('{')?)?;
+    let (actual, rest) = take::<String>(rest.strip_prefix(':')?)?;
+    let (items, rest) = take::<String>(rest.strip_prefix(',')?)?;
+    if field != "batch" || actual != tag || items != "items" {
+        return None;
+    }
+    let mut rest = rest.strip_prefix(':')?.trim_start().strip_prefix('[')?;
+    let mut rows = Vec::new();
+    while let Some((value, next)) = take::<Value>(rest) {
+        rows.push(value);
+        let Some(after_comma) = next.strip_prefix(',') else {
+            break;
+        };
+        rest = after_comma;
+    }
+    Some(rows)
 }
 
 #[cfg(test)]
@@ -511,43 +541,90 @@ mod tests {
 
     #[test]
     fn keeps_only_independent_valid_targets_when_the_batch_is_incorrect() {
-        let kinds = ["sentence", "word", "word", "sentence", "word", "word"];
         let (good, valid) = validate(
-            r#"{"batch":"b1","items":[[3,"function","定冠词"],[2,"ok","第二项"],
-           [1,"ok","一句。"],[2,"ok","重复条目"],[4,"function","类型不符"],[5,"ok",17],[777,"ok","未知编号"]]}"#,
+            r#"{"batch":"b1","items":[[3,"第三句"],[2,"第二项"],
+           [1,"一句。"],[2,"重复条目"],[4,"格式","类型不符"],[5,17],[777,"未知编号"]]}"#,
             "b1",
-            &kinds,
+            6,
+            false,
         );
         assert!(!valid);
         assert_eq!(
             good.into_iter().collect::<Vec<_>>(),
-            vec![(1, "一句。".to_owned()), (3, "定冠词".to_owned())]
+            vec![(1, "一句。".to_owned()), (3, "第三句".to_owned())]
         );
         assert!(
             validate(
-                r#"{"batch":"old","items":[[1,"ok","其他请求"]]}"#,
+                r#"{"batch":"old","items":[[1,"其他请求"]]}"#,
                 "b1",
-                &["sentence"]
+                1,
+                false
             )
             .0
             .is_empty()
         );
         assert!(
             validate(
-                r#"{"batch":"b1","items":[[1,"ok","English only"]]}"#,
+                r#"{"batch":"b1","items":[[1,"English only"]]}"#,
                 "b1",
-                &["sentence"]
+                1,
+                false
             )
             .0
             .is_empty()
         );
         assert!(
             validate(
-                "```json\n{\"batch\":\"b1\",\"items\":[[1,\"ok\",\"正文\"]]}\n```",
+                "```json\n{\"batch\":\"b1\",\"items\":[[1,\"正文\"]]}\n```",
                 "b1",
-                &["sentence"]
+                1,
+                false
             )
             .1
         );
+    }
+
+    #[test]
+    fn truncation_reuses_verified_complete_rows_only() {
+        let partial = r#"{"batch":"b1","items":[[2,"值中有括号 [1, 2]。"],[1,"#;
+        let (answers, complete) = validate(partial, "b1", 2, true);
+        assert_eq!(answers.len(), 1);
+        assert!(answers.contains_key(&2));
+        assert!(!complete);
+        assert!(validate(partial, "old", 2, true).0.is_empty());
+        assert!(validate(partial, "b1", 2, false).0.is_empty());
+    }
+
+    #[test]
+    fn isolated_retry_accepts_only_a_complete_chinese_result() {
+        assert_eq!(
+            validate_single("[4] 可提取的正文。", "b1", false).0[&1],
+            "[4] 可提取的正文。"
+        );
+        assert!(!validate_single("The original English sentence.", "b1", false).1);
+        assert_eq!(
+            validate_single(r#"{"source":"你好 GPT-4o。"}"#, "b1", false).0[&1],
+            "你好 GPT-4o。"
+        );
+        assert_eq!(
+            validate_single(
+                "```json\n{\"source\":\"你好 GPT-4o。\",\"context\":{\"title\":\"参考\"}}\n```",
+                "b1",
+                false,
+            )
+            .0[&1],
+            "你好 GPT-4o。"
+        );
+        assert!(!validate_single(r#"{"source":"旧译文","batch":"other"}"#, "b1", false).1);
+        assert!(
+            !validate_single(
+                r#"{"source":"Identical English","context":"请用上下文"}"#,
+                "b1",
+                false
+            )
+            .1
+        );
+        assert!(!validate_single("一段尚未完成的译文", "b1", true).1);
+        assert!(!validate_single(r#"{"batch":"other","items":[[1,"旧译文"]]}"#, "b1", false).1);
     }
 }

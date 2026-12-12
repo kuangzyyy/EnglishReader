@@ -16,17 +16,21 @@ export interface Profile {
   jsonMode: boolean;
   jsonSchema: boolean;
   disableThinking: boolean;
+  chatInputTokens?: number | null;
+  chatHistoryTokens?: number | null;
+  chatSessionTokens?: number | null;
+  chatSessionCost?: number | null;
 }
 
 export interface Scope {
   pages: number;
   characters: number;
   sentences: number;
-  words: number;
   scanPages: number[];
   graphicPages: number[];
   formulae: number;
   preservedCredits?: number;
+  preservedData?: number;
   unreadable: number;
 }
 
@@ -66,7 +70,6 @@ export interface Job {
   readable: boolean;
   model: string;
   sentencesDone: number;
-  wordsDone: number;
   requests: number;
   active: number;
   uncertain: number;
@@ -113,8 +116,6 @@ export const translationApi = {
   statuses: () => call<Job[]>("statuses"),
   control: (job: number, operation: Operation) =>
     call<void>("control", { job, operation }),
-  cached: (document: number, target: string, kind: "word" | "sentence") =>
-    call<string | null>("cached", { document, target, kind }),
 };
 
 let snapshot: { jobs?: Job[]; error?: string } = {};

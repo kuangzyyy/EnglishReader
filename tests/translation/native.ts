@@ -16,7 +16,8 @@ import type {
 } from "../../src/features/translation/api";
 
 const exec = promisify(execFile);
-const endpoint = "http://127.0.0.1:9226";
+const debugPort = Number(process.env.ENGLISHREADER_TEST_DEBUG_PORT ?? 9226);
+const endpoint = `http://127.0.0.1:${debugPort}`;
 export const output = resolve("test-results/phase-4");
 export const fixtures = resolve(".tmp/phase4");
 export const ps = (command: string) =>
@@ -79,14 +80,16 @@ export function index(page: Page, id: number, start: number, end: number) {
 export async function launch() {
   await mkdir(output, { recursive: true });
   const child = spawn(
-    resolve("src-tauri/target/release/englishreader.exe"),
+    resolve(
+      process.env.ENGLISHREADER_TEST_EXE ??
+        "src-tauri/target/release/englishreader.exe",
+    ),
     [],
     {
       stdio: "ignore",
       env: {
         ...process.env,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-          '--remote-debugging-port=9226 --remote-debugging-address=127.0.0.1 --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE tauri.localhost, EXCLUDE ipc.localhost"',
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debugPort} --remote-debugging-address=127.0.0.1 --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE tauri.localhost, EXCLUDE ipc.localhost"`,
       },
     },
   );
@@ -131,6 +134,13 @@ export async function launch() {
       page,
       "storage_status",
     );
+    const expectedAppId = process.env.ENGLISHREADER_EXPECT_TEST_APP_ID;
+    if (expectedAppId && !dataDirectory.endsWith(`\\${expectedAppId}`)) {
+      await browser.close();
+      throw new Error(
+        "The test application did not use its isolated data directory",
+      );
+    }
     return {
       browser,
       page,
@@ -214,7 +224,7 @@ export async function restore(
   ]);
 }
 
-export async function importFiles(app: App, paths: string[]) {
+export async function importFiles(app: App, paths: string[], reuse = false) {
   const hashes = await Promise.all(
     paths.map(async (file) =>
       createHash("sha256")
@@ -226,6 +236,15 @@ export async function importFiles(app: App, paths: string[]) {
     app.db,
     "SELECT id,sha256 FROM documents",
   );
+  if (reuse) {
+    if (!process.env.ENGLISHREADER_EXPECT_TEST_APP_ID)
+      throw new Error("Resuming fixtures requires an isolated test bookcase");
+    const known = new Map(rows.map(([id, hash]) => [hash, id]));
+    const existing = hashes.map((hash) => known.get(hash));
+    if (!existing.every((id) => id !== undefined))
+      throw new Error("One or more resumable fixture documents are missing");
+    return existing;
+  }
   for (const [id, sha] of rows)
     if (hashes.includes(sha)) await invoke(app.page, "delete_document", { id });
   await app.page.goto("http://tauri.localhost/#library");

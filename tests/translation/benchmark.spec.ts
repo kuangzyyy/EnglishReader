@@ -87,9 +87,11 @@ test("密集英文与 ACL 双栏论文的真实桌面 Mock 性能", async () => 
       );
       const measured = mock.stats.requests.map(
         ({ payload, input, output, ms }) => ({
-          document: payload.document,
-          sentences: payload.targets.filter((t) => t.kind === "s").length,
-          words: payload.targets.filter((t) => t.kind === "w").length,
+          document: payload.title,
+          sentences: payload.paragraphs.reduce(
+            (n, p) => n + p.targets.length,
+            0,
+          ),
           input,
           output,
           ms,
@@ -98,12 +100,11 @@ test("密集英文与 ACL 双栏论文的真实桌面 Mock 性能", async () => 
       const totals = measured.reduce(
         (out, batch) => ({
           sentences: out.sentences + batch.sentences,
-          words: out.words + batch.words,
           input: out.input + batch.input,
           output: out.output + batch.output,
           ms: out.ms + batch.ms,
         }),
-        { sentences: 0, words: 0, input: 0, output: 0, ms: 0 },
+        { sentences: 0, input: 0, output: 0, ms: 0 },
       );
       const batches = measured.length;
       const report = {

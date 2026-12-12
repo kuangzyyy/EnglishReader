@@ -21,7 +21,8 @@ export interface Word {
 
 export interface Sheet {
   rows: string[][];
-  withDate: boolean;
+  count: number;
+  parts: number;
   notices: string[];
 }
 
@@ -68,7 +69,16 @@ export const vocabulary = {
           format,
           with_date: withDate,
         }),
-  sheet: () => desktopCommand<Sheet>("vocabulary_preview"),
-  print: (action: "preview" | "system" | "pdf") =>
-    desktopCommand<boolean>("vocabulary_print", { action }),
+  sheet: (part = 0, full = false) =>
+    desktopCommand<Sheet>("vocabulary_preview", { part, full }),
+  print: (
+    action:
+      | "preview"
+      | "system"
+      | "begin_pdf"
+      | "part_pdf"
+      | "finish_pdf"
+      | "abort_pdf",
+    part?: number,
+  ) => desktopCommand<boolean>("vocabulary_print", { action, part }),
 };

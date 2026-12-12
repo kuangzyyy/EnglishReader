@@ -50,7 +50,8 @@ export async function createViewer(
   const linkService = new PDFLinkService({ eventBus });
   linkService.externalLinkEnabled = false;
   const findController = new PDFFindController({ eventBus, linkService });
-  const viewer = new PDFViewer({
+  // The bundled PDF.js supports abortSignal even though its option declaration omits it.
+  const viewerOptions = {
     container,
     viewer: element,
     eventBus,
@@ -64,7 +65,9 @@ export async function createViewer(
     removePageBorders: true,
     maxCanvasPixels: 4 * 1024 * 1024,
     minDurationToUpdateCanvas: 120,
-  });
+    abortSignal: signal,
+  };
+  const viewer = new PDFViewer(viewerOptions);
   linkService.setViewer(viewer);
   linkService.setDocument(document);
 
@@ -73,6 +76,7 @@ export async function createViewer(
   let width = container.clientWidth;
   let height = container.clientHeight;
   let resizeFrame = 0;
+  let releaseTimer: number | undefined;
   const resize = new ResizeObserver(() => {
     if (width === container.clientWidth && height === container.clientHeight)
       return;
@@ -108,6 +112,31 @@ export async function createViewer(
   function notify() {
     const state = snapshot();
     if (state) callbacks.changed(state);
+  }
+
+  function releaseDistantPages() {
+    if (signal.aborted) return;
+    const visible = container.getBoundingClientRect();
+    const selection = window.getSelection();
+    const padding = Math.max(container.clientHeight, 240);
+    for (const view of viewer.getCachedPageViews()) {
+      if (
+        !view.canvas ||
+        view.id === viewer.currentPageNumber ||
+        (selection &&
+          !selection.isCollapsed &&
+          selection.containsNode(view.div, true))
+      )
+        continue;
+      const bounds = view.div.getBoundingClientRect();
+      if (
+        !view.div.isConnected ||
+        bounds.bottom < visible.top - padding ||
+        bounds.top > visible.bottom + padding
+      ) {
+        view.destroy();
+      }
+    }
   }
 
   function goTo(position: ReadingPosition) {
@@ -174,6 +203,8 @@ export async function createViewer(
         pdfX: location.left,
         pdfY: location.top,
       };
+      window.clearTimeout(releaseTimer);
+      releaseTimer = window.setTimeout(releaseDistantPages, 500);
       notify();
     },
     options,
@@ -308,8 +339,12 @@ export async function createViewer(
       };
     },
     destroy() {
+      window.clearTimeout(releaseTimer);
       cancelAnimationFrame(resizeFrame);
       resize.disconnect();
+      // PDFViewer removes page elements when clearing its document. Release
+      // their backing canvases before it drops the page-view buffer.
+      for (const view of viewer.getCachedPageViews()) view.destroy();
       viewer.setDocument(null);
       linkService.setDocument(null);
     },

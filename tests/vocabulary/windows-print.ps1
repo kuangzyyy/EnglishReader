@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 public static class VocabularyNativeWindow {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
     [DllImport("user32")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
     [DllImport("user32")] public static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
 }
 '@
@@ -45,13 +46,29 @@ $hwnd = [IntPtr]$window.Current.NativeWindowHandle
 
 if ($Screenshot) {
     Add-Type -AssemblyName System.Drawing
+    $deadline = (Get-Date).AddSeconds(3)
+    $print = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), '打印'
+    $printEnglish = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), 'Print'
+    $printName = New-Object System.Windows.Automation.OrCondition $print, $printEnglish
+    $buttonType = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::Button)
+    $printButton = New-Object System.Windows.Automation.AndCondition $printName, $buttonType
+    do {
+        $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $printButton)
+        if ($button -and $button.Current.IsEnabled) { break }
+        Start-Sleep -Milliseconds 150
+    } until ((Get-Date) -ge $deadline)
     $rect = New-Object VocabularyNativeWindow+Rect
     if (![VocabularyNativeWindow]::GetWindowRect($hwnd, [ref]$rect)) { throw 'Cannot read the window bounds.' }
     $bitmap = New-Object System.Drawing.Bitmap(($rect.R - $rect.L), ($rect.B - $rect.T))
     try {
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        try { $graphics.CopyFromScreen($rect.L, $rect.T, 0, 0, $bitmap.Size) }
-        finally { $graphics.Dispose() }
+        $dc = $graphics.GetHdc()
+        try {
+            if (![VocabularyNativeWindow]::PrintWindow($hwnd, $dc, 2)) { throw 'Cannot capture the verified print window.' }
+        } finally {
+            $graphics.ReleaseHdc($dc)
+            $graphics.Dispose()
+        }
         $bitmap.Save($Screenshot, [System.Drawing.Imaging.ImageFormat]::Png)
     } finally { $bitmap.Dispose() }
 }

@@ -16,6 +16,14 @@ RUNTIME = BASE / "runtime"
 SNAPSHOT = BASE / "zhwiktionary-en-20261101.jsonl.gz"
 SNAPSHOT_SHA = "b2d04a517caaf9b471beeed66c3387aabf4dae4393a755e280863baf80edc747"
 SOURCES = {
+    "cmudict.dict": (
+        "https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/cmudict.dict",
+        "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+    ),
+    "cmudict-LICENSE.txt": (
+        "https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/LICENSE",
+        "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a",
+    ),
     "omw-cmn-1.4.tar.xz": (
         "https://github.com/omwn/omw-data/releases/download/v1.4/omw-cmn-1.4.tar.xz",
         "a833665753011ec552cbb7143496fa711163dd05c024f01524df97321a269b67",
@@ -174,13 +182,15 @@ def prepare():
     if (stamp.is_file() and stamp.read_text() == identity and file.is_file()
         and (speech / "espeak-ng.exe").is_file()
         and all((speech / "espeak-ng-data" / name).is_file() for name in VOICE_DATA)
+        and (licenses / "cmudict-LICENSE.txt").is_file()
         and (licenses / "espeak-ng-1.52.0-source.tar.gz").is_file()):
         print("Verified offline resources are already prepared.")
         return
     licenses.mkdir(parents=True, exist_ok=True)
     cow = paths["omw-cmn-1.4.tar.xz"]
     wordnet = paths["wordnet-full-3.0.tar.gz"]
-    build(file, SNAPSHOT, cow, wordnet, cedict)
+    prepare_voice(paths["espeak-ng-source.tar.gz"], paths["espeak-ng.msi"], speech, licenses)
+    build(file, SNAPSHOT, cow, wordnet, cedict, paths["cmudict.dict"], speech)
     with tarfile.open(cow) as archive:
         export_license(archive, "omw-cmn/LICENSE", licenses / "Chinese-Open-Wordnet.txt")
     with tarfile.open(wordnet) as archive:
@@ -188,7 +198,7 @@ def prepare():
     shutil.copyfile(BASE / "THIRD_PARTY.md", licenses / "THIRD_PARTY.md")
     shutil.copyfile(BASE / "build_dictionary.py", licenses / "build_dictionary.py")
     shutil.copyfile(BASE / "enwiktionary-addenda.json", licenses / "enwiktionary-addenda.json")
-    prepare_voice(paths["espeak-ng-source.tar.gz"], paths["espeak-ng.msi"], speech, licenses)
+    shutil.copyfile(paths["cmudict-LICENSE.txt"], licenses / "cmudict-LICENSE.txt")
     stamp.write_text(identity)
 
 
