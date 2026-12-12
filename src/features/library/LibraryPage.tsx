@@ -212,7 +212,7 @@ function BookDialog({
         {deleting ? (
           <p>
             将从书架删除《{action.document.title}
-            》及其阅读记录、书签和翻译缓存。外部原始文件会保留。
+            》及其阅读记录、书签、翻译缓存和 AI 伴读对话。外部原始文件会保留。
           </p>
         ) : (
           <label className="grid gap-2">

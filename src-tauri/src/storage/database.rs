@@ -10,6 +10,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0003_analysis.sql"),
     include_str!("../../migrations/0004_translation.sql"),
     include_str!("../../migrations/0005_reader_preferences.sql"),
+    include_str!("../../migrations/0006_companion.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
@@ -17,6 +18,10 @@ pub fn open(path: &Path) -> Result<Connection, AppError> {
     connection.busy_timeout(Duration::from_secs(5))?;
     connection.pragma_update(None, "foreign_keys", true)?;
     migrate(&mut connection, MIGRATIONS)?;
+    connection.execute(
+        "UPDATE chat_answers SET state='failed',error='ai_uncertain' WHERE state='running'",
+        [],
+    )?;
     Ok(connection)
 }
 
@@ -59,7 +64,7 @@ mod tests {
         drop(connection);
 
         let connection = open(&path).unwrap();
-        assert_eq!(version(&connection).unwrap(), 5);
+        assert_eq!(version(&connection).unwrap(), 6);
         let value: String = connection
             .query_row(
                 "SELECT value FROM app_metadata WHERE key = ?1",
@@ -94,15 +99,15 @@ mod tests {
     #[test]
     fn rejects_newer_schemas_without_resetting_version() {
         let mut connection = Connection::open_in_memory().unwrap();
-        connection.pragma_update(None, "user_version", 6).unwrap();
+        connection.pragma_update(None, "user_version", 7).unwrap();
         assert!(matches!(
             migrate(&mut connection, MIGRATIONS),
             Err(AppError::DatabaseTooNew {
-                found: 6,
-                supported: 5
+                found: 7,
+                supported: 6
             })
         ));
-        assert_eq!(version(&connection).unwrap(), 6);
+        assert_eq!(version(&connection).unwrap(), 7);
     }
 
     #[test]
@@ -118,7 +123,7 @@ mod tests {
         .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 5);
+        assert_eq!(version(&db).unwrap(), 6);
         assert_eq!(
             db.query_row(
                 "SELECT value FROM app_metadata WHERE key='legacy_probe'",
@@ -154,7 +159,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        assert_eq!(version(&db).unwrap(), 5);
+        assert_eq!(version(&db).unwrap(), 6);
         let existing: (u32, f64, u32) = db
             .query_row(
                 "SELECT page,scale,rotation FROM reading_progress WHERE document_id=1",
@@ -170,6 +175,67 @@ mod tests {
             .query_row("SELECT count(*) FROM reader_preferences", [], |row| {
                 row.get(0)
             })
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn companion_migration_recovers_interrupted_attempts_and_cascades_on_document_delete() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("companion.sqlite3");
+        let mut db = Connection::open(&path).unwrap();
+        migrate(&mut db, &MIGRATIONS[..5]).unwrap();
+        let hash = "a".repeat(64);
+        db.execute(
+            "INSERT INTO documents(id,sha256,local_path,file_name,title,page_count,byte_size)
+             VALUES(1,?1,?1||'.pdf','lab.pdf','Lab',2,512)",
+            [&hash],
+        )
+        .unwrap();
+        db.execute("INSERT INTO reader_preferences VALUES(1,'{}')", [])
+            .unwrap();
+        drop(db);
+        let db = open(&path).unwrap();
+        assert_eq!(version(&db).unwrap(), 6);
+        db.execute(
+            "INSERT INTO chat_threads(id,document_id,title) VALUES(1,1,'chat')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chat_turns(id,thread_id,question,citations) VALUES(1,1,'question','[]')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO chat_answers(turn_id,model,content,state,context_ms)
+            VALUES(1,'first','answer','complete',0),(1,'second','partial','running',1)",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let db = open(&path).unwrap();
+        let count: u32 = db
+            .query_row("SELECT count(*) FROM reader_preferences", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+        let states = db
+            .prepare("SELECT state,content FROM chat_answers ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            states,
+            vec![
+                ("complete".into(), "answer".into()),
+                ("failed".into(), "partial".into())
+            ]
+        );
+        db.execute("DELETE FROM documents WHERE id=1", []).unwrap();
+        let count: u32 = db
+            .query_row("SELECT count(*) FROM chat_answers", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 0);
     }

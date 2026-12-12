@@ -44,6 +44,14 @@ const aiErrors = {
   ai_consent: "请重新确认发送范围、模型和预算。",
   ai_budget: "已达到任务的估算预算，等待你决定是否继续。",
   ai_state: "任务状态已变化，请刷新后重试。",
+  chat_input: "请填写有效问题。引用数量、长度或页码超出限制。",
+  chat_missing: "找不到此文档中的对话或消息。",
+  chat_busy: "还有回答正在生成，请停止或等待当前请求。",
+  chat_context:
+    "问题和引用超出模型的上下文限制。请减少引用、关闭补充上下文或调整模型设置。",
+  chat_response: "回答中断或响应格式不完整，已收到的内容仍可查看。",
+  chat_length: "模型提前结束了输出，请调整问题或模型输出限制后重试。",
+  chat_secret: "内容包含当前 API 密钥。请移除密钥后再发送。",
 } as const;
 
 export function aiMessage(code: string) {

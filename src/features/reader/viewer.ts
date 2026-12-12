@@ -285,6 +285,15 @@ export async function createViewer(
         Math.max(a.y, b.y),
       ];
     },
+    pdfAt(page: number, screen: ScreenPoint): ScreenPoint | null {
+      const view = viewer.getPageView(page - 1);
+      if (!view?.div.isConnected || !view.pdfPage) return null;
+      return screenToPdf(
+        screen,
+        view.div.getBoundingClientRect(),
+        view.viewport,
+      );
+    },
     pointAt(screen: ScreenPoint): { page: number; pdf: ScreenPoint } | null {
       const hit = window.document
         .elementFromPoint(screen.x, screen.y)

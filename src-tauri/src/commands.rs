@@ -143,6 +143,7 @@ pub async fn rename_document(app: AppHandle, id: i64, title: String) -> Result<(
 
 #[tauri::command]
 pub async fn delete_document(app: AppHandle, id: i64) -> Result<(), CommandError> {
+    app.state::<crate::companion::Runs>().stop_document(id);
     worker(app, move |storage, _| library::delete(storage, id)).await
 }
 

@@ -70,25 +70,12 @@ pub fn complete(
     data: &str,
     max_output: u32,
 ) -> Result<Completion, Failure> {
-    let url = profile.endpoint().map_err(|_| Failure::new("ai_config"))?;
-    let key = if let Some(key) = override_key {
-        (!key.is_empty()).then(|| key.to_owned())
-    } else {
-        let target = profile
-            .credential_target()
-            .map_err(|_| Failure::new("ai_config"))?;
-        credentials::read(&target).map_err(|_| Failure::new("ai_credentials"))?
-    };
-    if key.is_none() && !loopback(&url) {
-        return Err(Failure::new("ai_auth"));
-    }
+    let (url, key) = authorize(profile, override_key)?;
     let mut request = json!({
         "model": profile.model, "stream": false,
         "messages": [{"role":"system","content":system},{"role":"user","content":data}],
         // Legacy-compatible services still use max_tokens. Operators can choose the field.
-        (if url.host_str() == Some("api.openai.com") {
-            "max_completion_tokens"
-        } else { "max_tokens" }): max_output
+        (output_field(&url)): max_output
     });
     if profile.json_mode {
         request["response_format"] = json!({"type":"json_object"});
@@ -110,23 +97,8 @@ pub fn complete(
     .map_err(Failure::new)?;
     let value: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
     if !(200..300).contains(&reply.status) || !value["error"].is_null() {
-        let code = value["error"]["code"].as_str().unwrap_or("");
-        let kind = value["error"]["type"].as_str().unwrap_or("");
-        let error = match (reply.status, code, kind) {
-            (_, "insufficient_quota" | "billing_hard_limit_reached", _)
-            | (402, _, _)
-            | (_, _, "insufficient_quota") => "ai_quota",
-            (401 | 403, _, _) | (_, "invalid_api_key", _) => "ai_auth",
-            (404, _, _) | (_, "model_not_found" | "invalid_model", _) => "ai_model",
-            (429, _, _) | (_, "rate_limit_exceeded", _) => "ai_rate",
-            (408, _, _) => "ai_timeout",
-            (500..=599, _, _) => "ai_server",
-            (_, "context_length_exceeded" | "context_window_exceeded", _) => "ai_context",
-            (300..=399, _, _) => "ai_redirect",
-            _ => "ai_provider",
-        };
         return Err(Failure {
-            code: error,
+            code: response_error(reply.status, &value),
             delay: reply.retry_after,
         });
     }
@@ -147,4 +119,49 @@ pub fn complete(
             .request_id
             .filter(|v| !key.as_ref().is_some_and(|secret| v.contains(secret))),
     })
+}
+
+pub(crate) fn authorize(
+    profile: &Profile,
+    override_key: Option<&str>,
+) -> Result<(url::Url, Option<String>), Failure> {
+    let url = profile.endpoint().map_err(|_| Failure::new("ai_config"))?;
+    let key = if let Some(key) = override_key {
+        (!key.is_empty()).then(|| key.to_owned())
+    } else {
+        let target = profile
+            .credential_target()
+            .map_err(|_| Failure::new("ai_config"))?;
+        credentials::read(&target).map_err(|_| Failure::new("ai_credentials"))?
+    };
+    if key.is_none() && !loopback(&url) {
+        return Err(Failure::new("ai_auth"));
+    }
+    Ok((url, key))
+}
+
+pub(crate) fn output_field(url: &url::Url) -> &'static str {
+    if url.host_str() == Some("api.openai.com") {
+        "max_completion_tokens"
+    } else {
+        "max_tokens"
+    }
+}
+
+pub(crate) fn response_error(status: u32, value: &Value) -> &'static str {
+    let code = value["error"]["code"].as_str().unwrap_or("");
+    let kind = value["error"]["type"].as_str().unwrap_or("");
+    match (status, code, kind) {
+        (_, "insufficient_quota" | "billing_hard_limit_reached", _)
+        | (402, _, _)
+        | (_, _, "insufficient_quota") => "ai_quota",
+        (401 | 403, _, _) | (_, "invalid_api_key", _) => "ai_auth",
+        (404, _, _) | (_, "model_not_found" | "invalid_model", _) => "ai_model",
+        (429, _, _) | (_, "rate_limit_exceeded", _) => "ai_rate",
+        (408, _, _) => "ai_timeout",
+        (500..=599, _, _) => "ai_server",
+        (_, "context_length_exceeded" | "context_window_exceeded", _) => "ai_context",
+        (300..=399, _, _) => "ai_redirect",
+        _ => "ai_provider",
+    }
 }

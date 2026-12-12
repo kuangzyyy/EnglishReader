@@ -528,6 +528,170 @@
 .reading-pane-heading h2 {
   @apply text-base;
 }
+.reader-pane-tabs {
+  @apply flex shrink-0 gap-1 border-b border-line px-3 pt-2;
+}
+.reader-pane-tabs button {
+  @apply rounded-t-md px-3 py-1.5 text-sm text-muted hover:bg-accent-soft;
+}
+.reader-pane-tabs button[aria-selected="true"] {
+  @apply border-b-2 border-accent font-semibold text-accent;
+}
+.parallel-quote {
+  @apply m-2 self-start;
+}
+.quote-selection {
+  @apply fixed z-50 shadow-md;
+}
+.chat-heading {
+  @apply shrink-0 justify-between;
+}
+.chat-heading small {
+  @apply block max-w-54 truncate;
+}
+.chat-tools {
+  @apply flex shrink-0 items-center gap-1;
+}
+.chat-history {
+  @apply max-h-[28%] shrink-0 overflow-auto border-b border-line p-3;
+}
+.chat-history-row,
+.chat-turn {
+  @apply grid min-w-0 gap-2;
+}
+.chat-history-row {
+  @apply grid-cols-[minmax(0,1fr)_auto_auto] border-b border-line py-1;
+}
+.chat-history-row form,
+.chat-delete {
+  @apply col-span-full flex flex-wrap items-center gap-1;
+}
+.chat-history-row .button,
+.chat-copy .button,
+.chat-retry,
+.chat-reference-heading .button {
+  @apply min-h-7 px-2 text-xs;
+}
+.chat-thread {
+  @apply truncate rounded-md px-2 text-left text-sm hover:bg-accent-soft;
+}
+.chat-thread[aria-current="true"] {
+  @apply bg-accent-soft font-semibold text-accent;
+}
+.chat-timeline {
+  @apply grid min-h-0 flex-1 content-start gap-4 overflow-y-auto overscroll-contain px-4 py-3 text-sm;
+}
+.chat-question,
+.chat-answer {
+  @apply min-w-0 rounded-xl border border-line p-3;
+  overflow-wrap: anywhere;
+}
+.chat-question {
+  @apply bg-accent-soft;
+}
+.chat-question > div,
+.chat-answer-heading,
+.chat-answer-meta,
+.chat-reference-heading {
+  @apply flex flex-wrap items-center justify-between gap-2;
+}
+.chat-question p,
+.chat-reference blockquote,
+.chat-reference details p {
+  @apply my-1 select-text whitespace-pre-wrap;
+}
+.chat-answer-heading,
+.chat-answer-meta {
+  @apply text-xs text-muted;
+}
+.chat-answer-meta {
+  @apply mt-2;
+}
+.chat-answer-meta small,
+.chat-answer-heading small {
+  @apply text-xs;
+}
+.chat-copy {
+  @apply inline-flex items-center gap-1;
+}
+.chat-reference {
+  @apply my-1 rounded-md border border-line bg-panel px-2 py-1 text-sm;
+}
+.chat-reference .chat-source {
+  @apply min-w-0 flex-1 text-left text-xs font-semibold text-accent underline;
+}
+.chat-reference blockquote {
+  @apply border-l-2 border-line pl-2;
+}
+.chat-reference summary,
+.chat-question summary,
+.chat-alternatives summary {
+  @apply cursor-pointer text-xs text-muted;
+}
+.chat-alternatives > .chat-answer {
+  @apply mt-2;
+}
+.chat-retry {
+  @apply justify-self-start;
+}
+.chat-composer {
+  @apply grid shrink-0 gap-2 border-t border-line p-3;
+}
+.chat-composer textarea {
+  @apply h-auto min-h-14 resize-y leading-relaxed;
+}
+.chat-draft-citations {
+  @apply max-h-[22vh] overflow-auto;
+}
+.chat-composer-actions,
+.chat-supplement {
+  @apply flex items-center justify-between gap-2;
+}
+.chat-supplement {
+  @apply justify-start text-xs text-muted;
+}
+.chat-composer-actions button {
+  @apply shrink-0;
+}
+.chat-markdown {
+  @apply mt-2 min-w-0 select-text leading-relaxed;
+}
+.chat-markdown
+  :where(p, ul, ol, pre, table, blockquote, h1, h2, h3, h4, h5, h6) {
+  @apply my-2;
+}
+.chat-markdown :where(h1, h2, h3, h4, h5, h6) {
+  @apply text-base font-semibold;
+}
+.chat-markdown ul {
+  @apply list-disc pl-5;
+}
+.chat-markdown ol {
+  @apply list-decimal pl-5;
+}
+.chat-markdown td,
+.chat-markdown th {
+  @apply border border-line px-2 py-1 text-left;
+}
+.chat-markdown table {
+  @apply block overflow-x-auto;
+}
+.chat-markdown blockquote {
+  @apply border-l-2 border-accent pl-3 text-muted;
+}
+.chat-markdown :where(pre, .katex-display) {
+  @apply max-w-full overflow-x-auto;
+}
+.chat-code {
+  @apply rounded-md bg-paper p-2;
+}
+.chat-markdown pre {
+  @apply my-1 p-1 text-xs;
+  overflow-wrap: normal;
+}
+.chat-markdown :not(pre) > code {
+  @apply rounded bg-paper px-1;
+}
 .sentence-content {
   @apply flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4 text-sm;
 }

@@ -1,5 +1,12 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { toAppError } from "../../shared/ipc";
 import { libraryApi } from "../../shared/library-api";
@@ -16,13 +23,27 @@ import type { SideTab } from "./ReaderSidebar";
 import { ReaderToolbar } from "./ReaderToolbar";
 import { createViewer } from "./viewer";
 import { DebugPanel } from "../analysis/DebugPanel";
+import { usePageHit } from "../analysis/usePageHit";
 import { DictionaryLayer } from "../dictionary/DictionaryLayer";
+import { QuoteSelection } from "../companion/QuoteSelection";
+import { fromDescription, sentenceContext } from "../companion/citations";
+import { useCompanion } from "../companion/useCompanion";
+import type { Citation } from "../companion/api";
 import type { FindState, OutlineNode, Viewer } from "./viewer";
 import { BilingualPane } from "./BilingualPane";
 import { ReadingDivider, SentenceHighlight } from "./ReadingOverlays";
 import { SentencePanel } from "./SentencePanel";
 import { useReadingTranslation } from "./useReadingTranslation";
+import { readerTranslation } from "./reading-translation";
+import type { Description } from "./reading-translation";
+import type { ScreenPoint } from "./coordinates";
 import "pdfjs-dist/web/pdf_viewer.css";
+
+const CompanionPanel = lazy(() =>
+  import("../companion/CompanionPanel").then((module) => ({
+    default: module.CompanionPanel,
+  })),
+);
 
 const emptyPosition = { page: 1, pdfX: null, pdfY: null };
 const initialProgress: Progress = {
@@ -116,12 +137,22 @@ function DocumentSession({
   const [ready, setReady] = useState(false);
   const [debug, setDebug] = useState(false);
   const [dictionary, setDictionary] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatFocus, setChatFocus] = useState(0);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [scanPage, setScanPage] = useState<number>();
   const [search, setSearch] = useState("");
   const [matches, setMatches] = useState(emptyMatches);
   const closeDictionary = useCallback(() => setDictionary(false), []);
+  const closeChat = useCallback(() => setChatOpen(false), []);
+  const chat = useCompanion(id, chatOpen);
+  const hitForCitation = usePageHit(
+    id,
+    progress.page,
+    viewer,
+    ready && chatOpen,
+  );
 
   const flush = useCallback(() => {
     clearTimeout(saveTimer.current);
@@ -163,8 +194,86 @@ function DocumentSession({
     preferences,
     update: updatePreferences,
     notify: setToast,
+    onOriginalSentence: closeChat,
   });
   const { close: closeTranslation, takePdf } = reading;
+
+  function openChat() {
+    setFocused(false);
+    setChatOpen(true);
+    setChatFocus((value) => value + 1);
+  }
+
+  async function contextOf(sentence: Description, text: string) {
+    const detail = formal
+      ? await readerTranslation.sentence(id, sentence.id).catch(() => undefined)
+      : undefined;
+    return sentenceContext(sentence, detail, text);
+  }
+
+  function quoteSentence() {
+    const selection = reading.selection;
+    if (!selection) return;
+    openChat();
+    const item = fromDescription(selection.item, document.title);
+    chat.add(
+      { ...item, translation: selection.detail?.translation ?? null },
+      selection.detail ? undefined : contextOf(selection.item, item.text),
+    );
+  }
+
+  function quoteWord(word: Description, sentence: Description | null) {
+    openChat();
+    const item = fromDescription(word, document.title);
+    chat.add(item, sentence ? contextOf(sentence, item.text) : undefined);
+  }
+
+  function quoteSelection(citation: Citation, point: ScreenPoint) {
+    const start = citation.text
+      .normalize("NFKC")
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 12);
+    const enrichment = hitForCitation(point).then((hit) =>
+      hit?.sentence && hit.sentence.text.normalize("NFKC").includes(start)
+        ? contextOf(hit.sentence, citation.text)
+        : {},
+    );
+    chat.add(citation, enrichment);
+    openChat();
+  }
+
+  function findCitation(citation: Citation) {
+    takePdf();
+    void viewer.current
+      ?.locate({
+        page: citation.pageFrom,
+        pdfX: citation.pdfX,
+        pdfY: citation.pdfY,
+      })
+      .catch(() => setToast("无法定位此引用。"));
+  }
+
+  const chatTabs = (tabName: string) => (
+    <div className="reader-pane-tabs" role="tablist" aria-label="右侧阅读区">
+      <button
+        type="button"
+        role="tab"
+        aria-selected={!chatOpen}
+        onClick={closeChat}
+      >
+        {tabName}
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={chatOpen}
+        onClick={openChat}
+      >
+        AI 伴读
+      </button>
+    </div>
+  );
 
   function jump(position: ReadingPosition) {
     takePdf();
@@ -335,6 +444,10 @@ function DocumentSession({
       const current = viewer.current;
       if (!current || !ready) return;
       if (event.key === "Escape") {
+        if (chatOpen) {
+          closeChat();
+          return;
+        }
         closeTranslation();
         setFocused(false);
         return;
@@ -365,7 +478,7 @@ function DocumentSession({
         step &&
         !(
           event.target instanceof HTMLElement &&
-          event.target.closest(".parallel-scroll")
+          event.target.closest(".parallel-scroll, .chat-panel")
         ) &&
         (progress.readingMode === "single" || event.key.startsWith("Arrow"))
       ) {
@@ -388,7 +501,16 @@ function DocumentSession({
       window.removeEventListener("keydown", onKey);
       viewport?.removeEventListener("wheel", onWheel);
     };
-  }, [bookmark, closeTranslation, find, progress.readingMode, ready, takePdf]);
+  }, [
+    bookmark,
+    chatOpen,
+    closeChat,
+    closeTranslation,
+    find,
+    progress.readingMode,
+    ready,
+    takePdf,
+  ]);
 
   return (
     <main className="reader-shell" aria-label="PDF 阅读器">
@@ -457,7 +579,13 @@ function DocumentSession({
         }}
         toggleRight={() => {
           setFocused(false);
-          reading.toggle();
+          closeChat();
+          if (!chatOpen || !reading.showPanel) reading.toggle();
+        }}
+        chatting={chatOpen && !focused}
+        companion={() => {
+          if (chatOpen && !focused) closeChat();
+          else openChat();
         }}
         focus={() => setFocused((value) => !value)}
       />
@@ -556,6 +684,15 @@ function DocumentSession({
               onManualClose={closeDictionary}
               onWordSentence={reading.word}
               onEmpty={reading.miss}
+              onQuote={quoteWord}
+            />
+          )}
+          {ready && (
+            <QuoteSelection
+              root={container}
+              viewer={viewer}
+              title={document.title}
+              onQuote={quoteSelection}
             />
           )}
           {error ? (
@@ -568,7 +705,7 @@ function DocumentSession({
             </p>
           ) : null}
         </section>
-        {!focused && (reading.bilingual || reading.showPanel) && (
+        {!focused && (reading.bilingual || reading.showPanel || chatOpen) && (
           <ReadingDivider
             width={preferences.width}
             resize={(width) =>
@@ -576,7 +713,7 @@ function DocumentSession({
             }
           />
         )}
-        {!focused && reading.bilingual && (
+        {!focused && reading.bilingual && !chatOpen && (
           <BilingualPane
             documentId={id}
             pages={document.pageCount}
@@ -591,9 +728,11 @@ function DocumentSession({
             report={reading.report}
             intent={reading.takeRight}
             recovery={`#translation/${id}`}
+            tabs={chatTabs("中文译文")}
+            quote={reading.selection ? quoteSentence : undefined}
           />
         )}
-        {!focused && reading.showPanel && (
+        {!focused && reading.showPanel && !chatOpen && (
           <SentencePanel
             key={reading.selection?.item.id ?? "empty"}
             selection={reading.selection}
@@ -601,7 +740,31 @@ function DocumentSession({
             locate={reading.locate}
             navigate={reading.navigate}
             recovery={`#translation/${id}`}
+            quote={quoteSentence}
           />
+        )}
+        {!focused && chatOpen && (
+          <Suspense
+            fallback={
+              <aside className="reading-pane p-4" role="status">
+                正在打开 AI 伴读…
+              </aside>
+            }
+          >
+            <CompanionPanel
+              chat={chat}
+              close={closeChat}
+              locate={findCitation}
+              focus={chatFocus}
+              tabs={
+                reading.bilingual
+                  ? chatTabs("中文译文")
+                  : reading.showPanel
+                    ? chatTabs("句子翻译")
+                    : undefined
+              }
+            />
+          </Suspense>
         )}
       </div>
     </main>

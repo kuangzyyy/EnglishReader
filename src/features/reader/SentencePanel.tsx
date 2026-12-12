@@ -17,12 +17,14 @@ export function SentencePanel({
   locate,
   navigate,
   recovery,
+  quote,
 }: {
   selection: SentenceSelection | undefined;
   close: () => void;
   locate: () => void;
   navigate: (id: string) => void;
   recovery: string;
+  quote: () => void;
 }) {
   const [notice, setNotice] = useState("");
   const item = selection?.item;
@@ -88,6 +90,9 @@ export function SentencePanel({
               <button className="button" type="button" onClick={locate}>
                 <LocateFixed size={16} />
                 定位原文
+              </button>
+              <button className="button" type="button" onClick={quote}>
+                向 AI 提问
               </button>
             </div>
             <section>

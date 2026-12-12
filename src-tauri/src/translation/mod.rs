@@ -1,7 +1,7 @@
-mod client;
-mod config;
+pub(crate) mod client;
+pub(crate) mod config;
 mod credentials;
-mod http;
+pub(crate) mod http;
 mod plan;
 pub(crate) mod store;
 

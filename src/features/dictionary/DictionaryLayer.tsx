@@ -55,6 +55,7 @@ export function DictionaryLayer({
   onManualClose,
   onWordSentence,
   onEmpty,
+  onQuote,
 }: {
   id: number;
   page: number;
@@ -66,6 +67,7 @@ export function DictionaryLayer({
   onManualClose: () => void;
   onWordSentence?: (sentence: Description) => void;
   onEmpty?: () => void;
+  onQuote?: (word: Description, sentence: Description | null) => void;
 }) {
   const panel = useRef<HTMLElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -270,14 +272,28 @@ export function DictionaryLayer({
               <p>{picked.word.text}</p>
             )}
           </div>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="关闭查词"
-            onClick={dismiss}
-          >
-            <X size={17} aria-hidden="true" />
-          </button>
+          <div className="flex items-center gap-1">
+            {picked && onQuote && (
+              <button
+                type="button"
+                className="button"
+                onClick={() => {
+                  onQuote(picked.word, picked.sentence);
+                  dismiss();
+                }}
+              >
+                向 AI 提问
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="关闭查词"
+              onClick={dismiss}
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          </div>
         </header>
         {manual && (
           <form

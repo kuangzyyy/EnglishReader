@@ -37,6 +37,7 @@ export function useReadingTranslation({
   preferences,
   update,
   notify,
+  onOriginalSentence,
 }: {
   id: number;
   initialPage: number;
@@ -47,6 +48,7 @@ export function useReadingTranslation({
   preferences: ReaderPreferences;
   update: (value: Partial<ReaderPreferences>) => void;
   notify: (message: string) => void;
+  onOriginalSentence: () => void;
 }) {
   const revision = useRef(0);
   const navigation = useRef(0);
@@ -200,12 +202,25 @@ export function useReadingTranslation({
         takePdf();
         trackingPdf.current = false;
         reveal(firstRegion(sentence), sentence.id);
-      } else update({ sentencePanel: true });
+      } else {
+        onOriginalSentence();
+        update({ sentencePanel: true });
+      }
       lookup(sentence.id, sentence);
     }
     root.addEventListener("reader-sentence-hit", hit);
     return () => root.removeEventListener("reader-sentence-hit", hit);
-  }, [bilingual, formal, lookup, ready, reveal, scroll, takePdf, update]);
+  }, [
+    bilingual,
+    formal,
+    lookup,
+    onOriginalSentence,
+    ready,
+    reveal,
+    scroll,
+    takePdf,
+    update,
+  ]);
 
   const word = useCallback(
     (item: Description) => {

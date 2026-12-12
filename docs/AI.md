@@ -1,5 +1,7 @@
 # AI 翻译与本地缓存
 
+通用对话的引用、请求范围与流式行为见 [AI 伴读](COMPANION.md)。两项功能共享服务设置和系统凭据。
+
 ## API 与凭据
 
 在「软件设置 → AI 服务」配置 Base URL、模型名称和 API 密钥。连接测试发送一条固定短讯息并验证推理内容。地址允许末尾斜杠和 `/chat/completions` 完整路径。高级参数包含并发、超时、重试、上下文、输出长度、每百万 Token 单价及可选的服务商兼容参数。普通模式使用纯文本 Chat Completions。JSON 模式要求服务商支持 `response_format: {"type":"json_object"}`。JSON Schema 模式为每个批次约束编号、状态与数量，需要服务商支持位置数组 `prefixItems`。关闭思考选项要求支持 `reasoning_effort: "none"`。模型列表接口无需开放。 [OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat) · [Ollama 兼容接口](https://docs.ollama.com/api/openai-compatibility)

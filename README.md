@@ -1,8 +1,8 @@
 # EnglishReader
 
-EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应用保留原始 PDF 版式，支持本地英汉词典、英美离线发音、AI 全文翻译、语境释义和中英对照阅读。
+EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应用保留原始 PDF 版式，支持本地英汉词典、英美离线发音、AI 全文翻译、语境释义、中英对照阅读及通用 AI 伴读。
 
-当前版本 `0.6.0` 对应阶段 5。在「软件设置 → AI 服务」保存 OpenAI 兼容 Base URL、API 密钥和模型名称，再测试连接。本机模型可在高级参数允许回环 HTTP 并留空密钥。密钥由 Windows 凭据管理器保存。 [接口、费用、协议和隐私说明](docs/AI.md)
+当前版本 `0.7.0` 对应阶段 6。在「软件设置 → AI 服务」保存 OpenAI 兼容 Base URL、API 密钥和模型名称，再测试连接。本机模型可在高级参数允许回环 HTTP 并留空密钥。密钥由 Windows 凭据管理器保存。 [接口、费用、协议和隐私说明](docs/AI.md)
 
 导入后，书架显示文本解析和翻译任务的进度。点击书卡进入任务，查看预计用量、确认发送范围并开始翻译。全部目标完成后可进入正式阅读，也可先「预览原始 PDF」。无文本层的扫描页支持原文预览。密码保护的 PDF 需先解密。
 
@@ -10,6 +10,7 @@ EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应�
 - 在工具栏选择「中英对照」。右侧按文档顺序显示已缓存的译文。点击中文句子或段落类别可定位 PDF，拖动垂直分隔条可调整宽度。
 - 「同步滚动」默认开启。关闭后两侧可独立滚动，点击定位仍然可用。中文字号和阅读位置按文档保存。
 - 查句和对照阅读直接读取 SQLite。更换模型或删除 API 密钥后，已有译文可以继续离线阅读。
+- 点击工具栏的「AI 伴读」可直接提问。也可拖选 PDF 原文、双击查句或打开词典后点击「向 AI 提问」，核对引用后发送。Enter 发送，Shift+Enter 换行。历史对话在本地可离线查看。 [伴读使用和数据范围](docs/COMPANION.md)
 
 ## Windows 开发
 
@@ -120,4 +121,14 @@ $env:PYTHONPATH = (Resolve-Path '.tmp/pdf-test-tools').Path
 python tests/fixtures/bilingual.py
 $env:ENGLISHREADER_EXPECT_WINDOW_DPI = '96' # Windows 缩放 150% 时填 144
 pnpm exec playwright test --config playwright.reading.config.ts
+```
+
+阶段 6 的原生验证使用项目自制 PDF 和本机 Mock。先准备阶段 5 夹具，再生成伴读 PDF。真实模型用例只连接指定的本机回环服务。
+
+```powershell
+python tests/fixtures/companion.py
+pnpm exec playwright test --config playwright.companion.config.ts tests/companion/windows.spec.ts
+$env:ENGLISHREADER_LOCAL_AI_URL = 'http://127.0.0.1:11434/v1'
+$env:ENGLISHREADER_LOCAL_AI_MODEL = 'qwen3:8b'
+pnpm exec playwright test --config playwright.companion.config.ts tests/companion/real.spec.ts
 ```

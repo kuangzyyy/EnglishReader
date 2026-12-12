@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Maximize,
+  MessageSquareText,
   Minus,
   PanelLeft,
   PanelRight,
@@ -61,6 +62,8 @@ interface ToolbarProps {
   toggleLeft: () => void;
   toggleRight: () => void;
   focus: () => void;
+  companion: () => void;
+  chatting: boolean;
   left: boolean;
   right: boolean;
   focused: boolean;
@@ -237,6 +240,13 @@ export function ReaderToolbar(props: ToolbarProps) {
             pressed={props.right}
           />
         )}
+        <Tool
+          icon={MessageSquareText}
+          label="AI 伴读"
+          action={props.companion}
+          disabled={!ready}
+          pressed={props.chatting}
+        />
       </div>
     </div>
   );

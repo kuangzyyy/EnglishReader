@@ -208,6 +208,8 @@ export function BilingualPane({
   report,
   intent,
   recovery,
+  tabs,
+  quote,
 }: {
   documentId: number;
   pages: number;
@@ -222,6 +224,8 @@ export function BilingualPane({
   report: (anchor: ParallelTarget) => void;
   intent: () => void;
   recovery: string;
+  tabs?: ReactNode;
+  quote?: (() => void) | undefined;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const controlled = useRef(-1);
@@ -398,6 +402,7 @@ export function BilingualPane({
   });
   return (
     <aside className="reading-pane parallel-pane" aria-label="中英对照译文">
+      {tabs}
       <header className="reading-pane-heading">
         <h2>中文译文</h2>
         <label className="parallel-sync">
@@ -422,6 +427,11 @@ export function BilingualPane({
           </select>
         </label>
       </header>
+      {quote && (
+        <button className="button parallel-quote" type="button" onClick={quote}>
+          向 AI 提问
+        </button>
+      )}
       <div
         ref={list}
         className="parallel-scroll"
