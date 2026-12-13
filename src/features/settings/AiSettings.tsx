@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { toAppError } from "../../shared/ipc";
 import { translationApi } from "../translation/api";
 import type { Profile } from "../translation/api";
+import { providerFor, providers } from "./providers";
 
 const advanced = [
   ["parallel", "并发请求数", 1, 8],
@@ -106,6 +107,35 @@ export function AiSettings() {
           }}
         >
           <label className="grid gap-1">
+            API 服务商
+            <select
+              className="field"
+              value={providerFor(profile.baseUrl)}
+              onChange={(event) => {
+                const provider = providers.find(
+                  ({ name }) => name === event.target.value,
+                );
+                if (key.current) key.current.value = "";
+                setSettings(
+                  (current) =>
+                    current && {
+                      hasKey: false,
+                      profile: {
+                        ...current.profile,
+                        baseUrl: provider?.url ?? "",
+                        localHttp: Boolean(provider && "local" in provider),
+                      },
+                    },
+                );
+              }}
+            >
+              <option value="">自定义 OpenAI 兼容服务</option>
+              {providers.map(({ name }) => (
+                <option key={name}>{name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1">
             API Base URL
             <input
               className="field"
@@ -113,7 +143,17 @@ export function AiSettings() {
               required
               value={profile.baseUrl}
               placeholder="https://api.openai.com/v1"
-              onChange={(event) => update("baseUrl", event.target.value)}
+              onChange={(event) => {
+                if (key.current) key.current.value = "";
+                const baseUrl = event.target.value;
+                setSettings(
+                  (current) =>
+                    current && {
+                      hasKey: false,
+                      profile: { ...current.profile, baseUrl },
+                    },
+                );
+              }}
             />
           </label>
           <label className="grid gap-1">
@@ -300,6 +340,9 @@ export function AiSettings() {
               </button>
             )}
           </div>
+          <p className="text-sm text-muted">
+            测试连接会向所填服务发送一条简短请求，可能产生 API 费用。
+          </p>
           {busy && <p role="status">正在处理…</p>}
         </form>
       )}

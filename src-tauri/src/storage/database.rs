@@ -13,6 +13,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0006_companion.sql"),
     include_str!("../../migrations/0007_vocabulary.sql"),
     include_str!("../../migrations/0008_sentence_translation.sql"),
+    include_str!("../../migrations/0009_release_preferences.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
@@ -31,7 +32,7 @@ pub fn version(connection: &Connection) -> rusqlite::Result<u32> {
     connection.pragma_query_value(None, "user_version", |row| row.get(0))
 }
 
-fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), AppError> {
+pub(super) fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), AppError> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let found = version(&transaction)?;
     let supported = u32::try_from(migrations.len()).map_err(|_| AppError::Internal)?;
@@ -53,6 +54,68 @@ mod tests {
     use super::*;
 
     #[test]
+    fn phase_nine_keeps_stage_eight_user_rows_and_migrates_citations() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("stage-eight.sqlite3");
+        let mut db = Connection::open(&path).unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut db, &MIGRATIONS[..8]).unwrap();
+        db.execute_batch(
+            r#"INSERT INTO documents(id,sha256,local_path,file_name,title,page_count,byte_size)
+              VALUES(1,printf('%064d',1),printf('%064d.pdf',1),'example.pdf','Example',2,512);
+             INSERT INTO reading_progress VALUES(1,2,10,20,1.5,'custom','single',90);
+             INSERT INTO bookmarks(document_id,page,label) VALUES(1,2,'End');
+             INSERT INTO word_favorites(query_key,display) VALUES('run','run');
+             INSERT INTO ai_profiles(id,saved) VALUES('legacy','{}');
+             INSERT INTO app_metadata VALUES('ai_profile','legacy');
+             INSERT INTO analysis_jobs(document_id,parser_version) VALUES(1,2);
+             INSERT INTO chat_threads(id,document_id,title) VALUES(1,1,'Old chat');
+             INSERT INTO chat_turns(id,thread_id,question,citations)
+                VALUES(1,1,'Old question','[{"text":"Old citation"}]');
+             INSERT INTO chat_answers(turn_id,model,content,state,context_ms,input_tokens,output_tokens)
+                VALUES(1,'legacy-model','Old answer','complete',10,100,25);
+             INSERT INTO translation_jobs(id,document_id,document_hash,parser_version,prompt_version,profile_id,state,scope,estimate)
+                SELECT 1,1,sha256,2,1,'legacy','complete','{}','{}' FROM documents;
+             INSERT INTO translation_sources VALUES(1,'s','sentence','hash',printf('%064d',1),1);
+             INSERT INTO translation_batches(id,job_id,status,inputs,outputs,est_input,est_output,count,sentences)
+                VALUES(1,1,'ok',80,20,100,25,1,1);
+             INSERT INTO translation_units(job_id,target,part,source,state,answer,generation)
+                VALUES(1,'s',1,'{}','done','旧译文。',1);"#,
+        )
+        .unwrap();
+        drop(db);
+        let db = open(&path).unwrap();
+        assert_eq!(version(&db).unwrap(), 9);
+        let preserved = db
+            .query_row(
+                "SELECT json_array((SELECT file_name FROM documents),(SELECT page FROM reading_progress),
+                  (SELECT label FROM bookmarks),(SELECT display FROM word_favorites),
+                  (SELECT value FROM app_metadata WHERE key='ai_profile'),(SELECT answer FROM translation_units),
+                  (SELECT inputs+outputs FROM translation_batches),(SELECT content FROM chat_answers),
+                  (SELECT input_tokens+output_tokens FROM chat_answers),
+                  (SELECT reference_mode FROM chat_turns),(SELECT json_extract(citations,'$[0].text') FROM chat_turns))",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap();
+        assert_eq!(
+            preserved,
+            r#"["example.pdf",2,"End","run","legacy","旧译文。",100,"Old answer",125,"selected","Old citation"]"#
+        );
+        assert_eq!(
+            db.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+        assert!(
+            !db.prepare("PRAGMA foreign_key_check")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+    }
+
+    #[test]
     fn writes_and_reads_persistent_test_data_after_reopening() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("test.sqlite3");
@@ -66,7 +129,7 @@ mod tests {
         drop(connection);
 
         let connection = open(&path).unwrap();
-        assert_eq!(version(&connection).unwrap(), 8);
+        assert_eq!(version(&connection).unwrap(), 9);
         let value: String = connection
             .query_row(
                 "SELECT value FROM app_metadata WHERE key = ?1",
@@ -137,15 +200,19 @@ mod tests {
     #[test]
     fn rejects_newer_schemas_without_resetting_version() {
         let mut connection = Connection::open_in_memory().unwrap();
-        connection.pragma_update(None, "user_version", 9).unwrap();
+        let supported = MIGRATIONS.len() as u32;
+        let future = supported + 1;
+        connection
+            .pragma_update(None, "user_version", future)
+            .unwrap();
         assert!(matches!(
             migrate(&mut connection, MIGRATIONS),
             Err(AppError::DatabaseTooNew {
-                found: 9,
-                supported: 8
-            })
+                found,
+                supported: max
+            }) if found == future && max == supported
         ));
-        assert_eq!(version(&connection).unwrap(), 9);
+        assert_eq!(version(&connection).unwrap(), future);
     }
 
     #[test]
@@ -274,7 +341,7 @@ mod tests {
         .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 8);
+        assert_eq!(version(&db).unwrap(), 9);
         assert_eq!(
             db.query_row(
                 "SELECT value FROM app_metadata WHERE key='legacy_probe'",
@@ -310,7 +377,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        assert_eq!(version(&db).unwrap(), 8);
+        assert_eq!(version(&db).unwrap(), 9);
         let existing: (u32, f64, u32) = db
             .query_row(
                 "SELECT page,scale,rotation FROM reading_progress WHERE document_id=1",
@@ -347,7 +414,7 @@ mod tests {
             .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 8);
+        assert_eq!(version(&db).unwrap(), 9);
         db.execute(
             "INSERT INTO chat_threads(id,document_id,title) VALUES(1,1,'chat')",
             [],

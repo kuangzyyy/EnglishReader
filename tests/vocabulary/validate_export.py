@@ -18,7 +18,8 @@ def csv_stats(path: Path) -> dict:
     assert any("Princeton" in row[-1] for row in rows if row[0] == "词典授权说明")
     words = [row for row in rows if row[0] != "词典授权说明"]
     assert any(any("\u4e00" <= ch <= "\u9fff" for ch in row[4]) for row in words)
-    return {"words": len(words), "date": len(header) == 7, "names": [row[0] for row in words[:12]]}
+    positions = sorted({position for row in words for position in row[1].split("、")})
+    return {"words": len(words), "date": len(header) == 7, "names": [row[0] for row in words[:12]], "positions": positions}
 
 
 def excel_stats(path: Path) -> dict:

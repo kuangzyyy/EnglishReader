@@ -1,12 +1,12 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "EnglishReader",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "identifier": "io.github.englishreader.desktop",
   "build": {
     "beforeDevCommand": "pnpm resources:prepare && pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "pnpm resources:prepare && pnpm build",
+    "beforeBuildCommand": "pnpm resources:prepare && node scripts/web-licenses.mjs && python scripts/native-licenses.py && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -29,7 +29,9 @@
     "targets": ["nsis"],
     "resources": {
       "../resources/runtime/": "offline/",
-      "../resources/export-licenses/": "offline/export-licenses/"
+      "../resources/demo/": "offline/demo/",
+      "../resources/export-licenses/": "offline/export-licenses/",
+      "../THIRD_PARTY_NOTICES.md": "offline/THIRD_PARTY_NOTICES.md"
     },
     "icon": ["icons/icon.ico"],
     "licenseFile": "../LICENSE",

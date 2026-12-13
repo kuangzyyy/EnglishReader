@@ -115,14 +115,37 @@ pub fn start(db: &mut Connection, request: Start) -> Result<i64, AppError> {
                     CASE WHEN ?5 IS NOT NULL THEN unixepoch() END)",
         )?;
         for target in data.targets {
+            // Complete sentences are consolidated by pending_plan. If one was
+            // split after truncation, carry its verified pieces and boundaries.
+            let recovered = if target.preserved.is_none() {
+                incomplete_parts(
+                    &tx,
+                    request.document,
+                    &target.key,
+                    &target.hash,
+                    &data.fingerprint,
+                )?
+            } else {
+                Vec::new()
+            };
             source.execute(params![
                 job,
                 target.key,
                 "sentence",
                 target.hash,
                 data.fingerprint,
-                target.parts.len() as i64
+                if recovered.is_empty() {
+                    target.parts.len()
+                } else {
+                    recovered.len()
+                } as i64
             ])?;
+            if !recovered.is_empty() {
+                for (part, material, answer) in recovered {
+                    unit.execute(params![job, target.key, part, material, answer])?;
+                }
+                continue;
+            }
             for (part, material) in target.parts.iter().enumerate() {
                 unit.execute(params![
                     job,
@@ -137,6 +160,43 @@ pub fn start(db: &mut Connection, request: Start) -> Result<i64, AppError> {
     refresh(&tx, job)?;
     tx.commit()?;
     Ok(job)
+}
+
+type SavedPart = (i64, String, Option<String>);
+
+fn incomplete_parts(
+    db: &Connection,
+    document: i64,
+    target: &str,
+    hash: &str,
+    fingerprint: &str,
+) -> Result<Vec<SavedPart>, AppError> {
+    let previous = db.query_row(
+        "SELECT s.job_id,s.parts FROM translation_sources s JOIN translation_jobs j ON j.id=s.job_id
+         WHERE j.document_id=?1 AND j.parser_version=?2 AND j.document_hash=?3
+           AND s.id=?4 AND s.source_hash=?5 AND s.fingerprint=?3 AND s.parts>1
+           AND EXISTS(SELECT 1 FROM translation_units u WHERE u.job_id=s.job_id AND u.target=s.id
+             AND u.state='done' AND length(trim(u.answer))>0)
+         ORDER BY s.job_id DESC LIMIT 1",
+        params![document,VERSION,fingerprint,target,hash], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,u32>(1)?)),
+    ).optional()?;
+    let Some((job, expected)) = previous else {
+        return Ok(Vec::new());
+    };
+    let mut query = db.prepare_cached(
+        "SELECT part,source,CASE WHEN state='done' AND length(trim(answer))>0 THEN answer END
+         FROM translation_units WHERE job_id=?1 AND target=?2 ORDER BY part",
+    )?;
+    let parts = query
+        .query_map(params![job, target], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(if parts.len() == expected as usize {
+        parts
+    } else {
+        Vec::new()
+    })
 }
 
 pub fn recover(db: &mut Connection) -> Result<(), AppError> {

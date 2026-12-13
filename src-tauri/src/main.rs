@@ -2,9 +2,11 @@
 
 mod commands;
 mod companion;
+mod demo;
 mod dictionary;
 mod error;
 mod logging;
+mod preferences;
 mod storage;
 mod translation;
 mod vocabulary;
@@ -55,6 +57,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::storage_status,
+            demo::demo_document,
+            preferences::desktop_preferences,
+            preferences::set_desktop_fullscreen,
+            storage::backup::library_backup,
             translation::ai_request,
             companion::companion_local,
             companion::companion_start,

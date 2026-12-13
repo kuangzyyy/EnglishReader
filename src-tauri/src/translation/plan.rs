@@ -430,7 +430,7 @@ pub fn validate(
             flawless = false;
             continue;
         }
-        let Some(value) = row[1].as_str().map(str::trim).filter(|s| chinese(s)) else {
+        let Some(value) = row[1].as_str().map(str::trim).filter(|s| answer_text(s)) else {
             flawless = false;
             continue;
         };
@@ -440,11 +440,8 @@ pub fn validate(
     (good, flawless)
 }
 
-fn chinese(text: &str) -> bool {
-    text.len() <= 12_000
-        && text
-            .chars()
-            .any(|ch| ('\u{3400}'..='\u{9fff}').contains(&ch))
+fn answer_text(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 12_000 && !text.contains('\0')
 }
 
 pub fn validate_single(
@@ -478,9 +475,16 @@ pub fn validate_single(
         Err(_) if text.starts_with(['{', '`']) || content.trim_start().starts_with("```") => {
             return (BTreeMap::new(), false);
         }
-        Err(_) => text,
+        Err(_)
+            if text
+                .chars()
+                .any(|ch| ('\u{3400}'..='\u{9fff}').contains(&ch)) =>
+        {
+            text
+        }
+        Err(_) => return (BTreeMap::new(), false),
     };
-    if !chinese(answer) {
+    if !answer_text(answer) {
         return (BTreeMap::new(), false);
     }
     (BTreeMap::from([(1, answer.to_owned())]), true)
@@ -563,15 +567,20 @@ mod tests {
             .0
             .is_empty()
         );
-        assert!(
+        assert_eq!(
             validate(
-                r#"{"batch":"b1","items":[[1,"English only"]]}"#,
+                r#"{"batch":"b1","items":[[1,"Mistral 7B"]]}"#,
                 "b1",
                 1,
                 false
             )
-            .0
-            .is_empty()
+            .0[&1],
+            "Mistral 7B"
+        );
+        assert!(
+            validate(r#"{"batch":"b1","items":[[1,"  "]]}"#, "b1", 1, false)
+                .0
+                .is_empty()
         );
         assert!(
             validate(

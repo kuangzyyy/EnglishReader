@@ -264,14 +264,7 @@ export function DictionaryLayer({
         data-dictionary-open-ms={request?.result?.openMs}
       >
         <header className="dictionary-heading">
-          <div>
-            <h2>
-              {manual ? "查词典" : picked?.word.original || picked?.word.text}
-            </h2>
-            {picked && picked.word.original !== picked.word.text && (
-              <p>{picked.word.text}</p>
-            )}
-          </div>
+          <h2>{manual ? "查词典" : "单词释义"}</h2>
           <div className="flex items-center gap-1">
             {request?.result && (
               <FavoriteControl

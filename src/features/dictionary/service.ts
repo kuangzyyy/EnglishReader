@@ -1,6 +1,39 @@
 import { desktopCommand } from "../../shared/ipc";
 
 export type Voice = "gb" | "us";
+
+const positions: Readonly<Partial<Record<string, string>>> = {
+  noun: "n.",
+  verb: "v.",
+  adj: "adj.",
+  adv: "adv.",
+  name: "prop. n.",
+  pron: "pron.",
+  contraction: "contr.",
+  det: "det.",
+  prep: "prep.",
+  conj: "conj.",
+  phrase: "phr.",
+  prep_phrase: "prep. phr.",
+  proverb: "prov.",
+  abbrev: "abbr.",
+  abbreviation: "abbr.",
+  interj: "interj.",
+  intj: "interj.",
+  num: "num.",
+  article: "art.",
+  prefix: "pref.",
+  suffix: "suff.",
+  infix: "inf.",
+  interfix: "interf.",
+  particle: "part.",
+  character: "char.",
+  symbol: "sym.",
+};
+
+export const positionLabel = (pos: string) =>
+  (Object.hasOwn(positions, pos) && positions[pos]) || "词性未注明";
+
 interface Sense {
   pos: string;
   gloss: string;
@@ -11,6 +44,7 @@ interface Sense {
 }
 
 export interface Entry {
+  key: string;
   headword: string;
   matched: "exact" | "attested" | "irregular" | "rule";
   senses: Sense[];
@@ -19,7 +53,6 @@ export interface Entry {
     ipa: string;
     source: "wikt" | "cmudict" | "espeak";
   }[];
-  forms: { spelling: string; tags: string }[];
   collocations: string[];
 }
 

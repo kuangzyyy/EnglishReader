@@ -1,5 +1,77 @@
 @import "tailwindcss";
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #ebf2ed;
+  --color-muted: #afc1b6;
+  --color-paper: #141c18;
+  --color-panel: #1d2922;
+  --color-line: #405449;
+  --color-accent: #a2d5b5;
+  --color-accent-soft: #2b4637;
+  --color-error: #f5a9ac;
+}
+
+[data-theme="dark"] .button-primary,
+[data-theme="dark"] .button.primary {
+  background: #286144;
+  border-color: #69a887;
+  color: #fff;
+}
+[data-theme="dark"] .button-primary:hover,
+[data-theme="dark"] .button.primary:hover {
+  background: #347353;
+}
+[data-theme="dark"]
+  :is(.definition-source, .definition-match, .definition-english) {
+  color: var(--color-muted);
+}
+[data-theme="dark"] :is(.reader-canvas, .pdf-scroll) {
+  background: #151b17;
+}
+[data-theme="dark"] .pdfViewer .page {
+  background-color: #fff;
+}
+[data-theme="dark"]
+  :is(.parallel-sentence[data-current], .parallel-passage[data-current]) {
+  color: #20241b;
+}
+[data-theme="dark"] .vocabulary-print .print-paper {
+  background: #fff;
+  color: #171717;
+  color-scheme: light;
+}
+
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+.tour-shade {
+  position: absolute;
+  background: rgb(5 13 9 / 67%);
+  pointer-events: auto;
+}
+.tour-outline {
+  position: absolute;
+  border: 2px solid #6ee7a0;
+  border-radius: 7px;
+}
+.tour-card {
+  position: absolute;
+  width: min(352px, calc(100vw - 24px));
+  padding: 1rem;
+  display: grid;
+  gap: 0.7rem;
+  pointer-events: auto;
+  box-shadow: 0 8px 30px #0005;
+}
+.parallel-passage,
+.sentence-content [data-sentence-translation] {
+  white-space: pre-line;
+}
+
 .analysis-measure {
   position: fixed !important;
   inset: auto !important;
@@ -64,7 +136,6 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.dictionary-heading p,
 .definition-source,
 .definition-match {
   font-size: 0.75rem;
@@ -126,7 +197,7 @@
   font-size: 0.78rem;
   color: #466154;
 }
-.definition-forms {
+.definition-collocations {
   margin-top: 0.55rem;
   overflow-wrap: anywhere;
   font-size: 0.78rem;

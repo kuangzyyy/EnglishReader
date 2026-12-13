@@ -5,6 +5,33 @@ use crate::{error::AppError, translation::config::Profile};
 
 pub const PROMPT: &str = include_str!("prompt.txt");
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReferenceMode {
+    None,
+    #[default]
+    Selected,
+    Full,
+}
+
+impl ReferenceMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Selected => "selected",
+            Self::Full => "full",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "none" => Self::None,
+            "full" => Self::Full,
+            _ => Self::Selected,
+        }
+    }
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Citation {

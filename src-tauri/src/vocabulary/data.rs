@@ -57,7 +57,6 @@ pub struct Word {
     pub positions: Vec<String>,
     pub gb: Vec<String>,
     pub us: Vec<String>,
-    pub forms: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -200,10 +199,6 @@ pub fn words(
         "SELECT accent,ipa,source FROM vocabulary_dictionary.pronunciations
       WHERE entry_id=?1 AND accent IN ('gb','us') ORDER BY accent,ordinal",
     )?;
-    let mut forms = db.prepare_cached(
-        "SELECT DISTINCT spelling FROM vocabulary_dictionary.forms
-      WHERE lemma=?1 AND form<>?1 ORDER BY spelling",
-    )?;
     let mut rows = query.query(params![search, ids, limit, offset])?;
     let mut words = Vec::new();
     while let Some(row) = rows.next()? {
@@ -217,7 +212,6 @@ pub fn words(
             positions: Vec::new(),
             gb: Vec::new(),
             us: Vec::new(),
-            forms: Vec::new(),
         };
         if let Some(lemma) = row.get::<_, Option<i64>>(4)? {
             word.meanings = definitions
@@ -250,9 +244,6 @@ pub fn words(
                     word.us.push(ipa);
                 }
             }
-            word.forms = forms
-                .query_map([&word.key], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
         }
         words.push(word);
     }

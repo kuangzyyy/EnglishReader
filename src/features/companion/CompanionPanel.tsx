@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AnswerMarkdown, CopyText } from "./AnswerMarkdown";
 import { companionMessage } from "./api";
-import type { Answer, Citation, Turn } from "./api";
+import type { Answer, Citation, ReferenceMode, Turn } from "./api";
 import type { LiveAnswer, useCompanion } from "./useCompanion";
 
 function Reference({
@@ -217,7 +217,10 @@ export function CompanionPanel({
   const canSend =
     Boolean(chat.draft.trim()) &&
     !chat.busy &&
-    (!chat.supplement || !chat.citations.some((item) => item.pending));
+    (chat.mode !== "full" || Boolean(chat.full?.estimate?.fits)) &&
+    (chat.mode !== "selected" ||
+      !chat.supplement ||
+      !chat.citations.some((item) => item.pending));
   function submit() {
     if (!canSend) return;
     pinned.current = true;
@@ -230,6 +233,7 @@ export function CompanionPanel({
       type: "send",
       question: chat.draft,
       supplement: chat.supplement,
+      mode: chat.mode,
       citations,
     });
   }
@@ -443,7 +447,35 @@ export function CompanionPanel({
             {chat.error}
           </p>
         )}
-        {chat.citations.length > 0 && (
+        <label className="grid gap-1" data-tour="reference-mode">
+          引用模式
+          <select
+            className="field"
+            value={chat.mode}
+            onChange={(event) =>
+              chat.setMode(event.target.value as ReferenceMode)
+            }
+            disabled={chat.busy}
+          >
+            <option value="none">不引用文档</option>
+            <option value="selected">引用选中内容</option>
+            <option value="full">引用全文</option>
+          </select>
+        </label>
+        {chat.mode === "full" && (
+          <p role="status" className="text-sm text-muted">
+            {chat.full?.error ??
+              (chat.full?.estimate
+                ? `预计输入至少 ${chat.full.estimate.tokens.toLocaleString("zh-CN")} Token，当前可用 ${chat.full.estimate.capacity.toLocaleString("zh-CN")}。 ${chat.full.estimate.fits ? "每次发送会重新附上全文。" : "全文超出容量，请调整模型设置或改用选中引用。"}`
+                : "正在估算全文用量…")}
+          </p>
+        )}
+        {chat.mode === "selected" && chat.citations.length === 0 && (
+          <p className="text-sm text-muted">
+            在 PDF 中选中文字后点击「向 AI 提问」。
+          </p>
+        )}
+        {chat.mode === "selected" && chat.citations.length > 0 && (
           <section className="chat-draft-citations" aria-label="当前引用">
             <div className="chat-reference-heading">
               <strong>当前引用</strong>

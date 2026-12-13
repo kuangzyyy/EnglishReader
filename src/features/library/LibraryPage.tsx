@@ -307,6 +307,7 @@ export function LibraryPage({ state }: { state: LibraryState }) {
         <button
           className="button button-primary ml-auto"
           disabled={!isTauri() || state.importing}
+          data-tour="import"
           onClick={() => void state.pick()}
         >
           <FolderOpen size={18} />

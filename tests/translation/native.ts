@@ -77,7 +77,7 @@ export function index(page: Page, id: number, start: number, end: number) {
   });
 }
 
-export async function launch() {
+export async function launch({ resumeTour = false } = {}) {
   await mkdir(output, { recursive: true });
   const child = spawn(
     resolve(
@@ -120,8 +120,14 @@ export async function launch() {
       (route) => route.abort(),
     );
     const page = context.pages()[0]!;
+    const library = page.getByRole("heading", {
+      name: "本地书架",
+      exact: true,
+    });
     await expect(
-      page.getByRole("heading", { name: "本地书架", exact: true }),
+      resumeTour
+        ? library.or(page.getByLabel("阅读区域", { exact: true }))
+        : library,
     ).toBeVisible();
     await expect
       .poll(async () =>

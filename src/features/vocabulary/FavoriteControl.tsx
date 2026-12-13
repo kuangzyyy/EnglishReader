@@ -32,6 +32,7 @@ export function FavoriteControl({ choices }: { choices: FavoriteChoice[] }) {
     setError("");
     void vocabulary.set(choice, !selected).then(
       () => {
+        if (!selected) window.dispatchEvent(new Event("tour-favorite"));
         setSaved((previous) =>
           selected
             ? previous?.filter((key) => key !== choice.key)

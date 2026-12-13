@@ -1,4 +1,5 @@
 mod context;
+mod full;
 mod network;
 mod store;
 
@@ -21,7 +22,7 @@ use crate::{
     translation::{client, config},
 };
 
-use self::context::Citation;
+use self::context::{Citation, ReferenceMode};
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -31,6 +32,10 @@ pub enum Local {
     },
     Create {
         document: i64,
+    },
+    FullEstimate {
+        document: i64,
+        question: String,
     },
     Read {
         document: i64,
@@ -64,6 +69,8 @@ enum SendAction {
         question: String,
         citations: Vec<Citation>,
         supplement: bool,
+        #[serde(default)]
+        mode: ReferenceMode,
     },
     Regenerate {
         turn: i64,
@@ -135,6 +142,12 @@ pub async fn companion_local(
         app.state::<Storage>().with_connection(|db| match request {
             Local::List { document } => store::list(db, document),
             Local::Create { document } => Ok(json!(store::new(db, document)?)),
+            Local::FullEstimate { document, question } => full::estimate(
+                db,
+                document,
+                &question,
+                &config::active(db)?.unwrap_or_default(),
+            ),
             Local::Read {
                 document,
                 thread,
@@ -210,23 +223,35 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
             let profile = config::active(&tx)?.ok_or(AppError::Ai("ai_config"))?;
             let (endpoint, key) =
                 client::authorize(&profile, None).map_err(|failure| AppError::Ai(failure.code))?;
-            let (existing, question, citations) = match request.action {
+            let (existing, question, citations, mode) = match request.action {
                 SendAction::Send {
                     question,
                     mut citations,
                     supplement,
+                    mode,
                 } => {
                     let (title, pages) = store::document(&tx, request.document)?;
+                    if !matches!(mode, ReferenceMode::Selected) {
+                        citations.clear();
+                    }
                     context::validate(&question, &mut citations, &title, pages, supplement)?;
-                    (None, question, citations)
+                    if matches!(mode, ReferenceMode::Full) {
+                        citations.push(full::reference(&tx, request.document)?);
+                    }
+                    (None, question, citations, mode)
                 }
                 SendAction::Regenerate { turn } => {
-                    let (question, citations) = store::last_question(&tx, thread, turn)?;
-                    (Some(turn), question, citations)
+                    let (question, citations, mode) = store::last_question(&tx, thread, turn)?;
+                    (Some(turn), question, citations, mode)
                 }
             };
             let current = context::user_message(&question, &citations);
-            let recent = store::recent(&tx, thread, existing.unwrap_or(i64::MAX))?;
+            let recent = store::recent(
+                &tx,
+                thread,
+                existing.unwrap_or(i64::MAX),
+                matches!(mode, ReferenceMode::Selected),
+            )?;
             let messages = context::compose(&profile, current, recent)?;
             let estimated = context::estimated_input(&messages);
             if profile.chat_session_tokens.is_some() || profile.chat_session_cost.is_some() {
@@ -254,7 +279,7 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
             }
             let turn = match existing {
                 Some(turn) => turn,
-                None => store::insert_turn(&tx, thread, &question, &citations)?,
+                None => store::insert_turn(&tx, thread, &question, &citations, mode)?,
             };
             let id = store::insert_answer(
                 &tx,

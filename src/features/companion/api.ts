@@ -46,6 +46,9 @@ export interface Turn {
   answers: Answer[];
 }
 
+export type ReferenceMode = "none" | "selected" | "full";
+export type FullEstimate = { tokens: number; capacity: number; fits: boolean };
+
 type StreamEvent =
   | { type: "delta"; answer: number; text: string }
   | { type: "finished"; answer: number; error: string | null };
@@ -56,6 +59,7 @@ export type SendAction =
       question: string;
       citations: Citation[];
       supplement: boolean;
+      mode?: ReferenceMode;
     }
   | { type: "regenerate"; turn: number };
 
@@ -70,6 +74,8 @@ function local<T>(
 }
 
 export const companion = {
+  fullEstimate: (document: number, question: string) =>
+    local<FullEstimate>("full_estimate", document, { question }),
   list: (document: number) =>
     local<{ threads: Thread[]; model: string | null }>("list", document),
   create: (document: number) => local<number>("create", document),

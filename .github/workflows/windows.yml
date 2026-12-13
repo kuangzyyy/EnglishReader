@@ -32,11 +32,18 @@ jobs:
       - run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: pnpm desktop:build
+      - name: Verify release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Git tag and app version differ.' }
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
-          name: EnglishReader-Windows-x64-test-build
+          name: EnglishReader-Windows-x64-${{ github.ref_name }}
           if-no-files-found: error
           path: |
-            src-tauri/target/release/englishreader.exe
-            src-tauri/target/release/offline/**
-            src-tauri/target/release/bundle/nsis/*-setup.exe
+            release/*/*-setup.exe
+            release/*/*_windows-x64.zip
+            release/*/SHA256SUMS.txt

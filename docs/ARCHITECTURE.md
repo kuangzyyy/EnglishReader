@@ -91,6 +91,13 @@ PDF.js Viewer 按视口优先调度页面，连续模式保留轻量页容器，
 - `src-tauri/src/translation/` 负责服务配置、Windows Credential Manager、WinHTTP 请求、分批估算、结构化结果校验、队列和永久缓存。`src/features/translation/` 负责正式阅读准入、估算确认和任务展示。
 - 版面、段落及句词边界统一使用 PDF.js 原始矩阵、页框及字体度量。DOM 字形数据只参与显示区域与命中。解析器 v2 重新索引既有文档，保留旧行。任务及缓存按文档哈希、解析器版本、目标 ID 和源哈希校验。
 - 并发派发在 SQLite 事务内预留批次和预算，完成后原子提交有效条目。崩溃恢复将结果不明的在途请求标为不确定，保存成功的条目保持有效。 [AI 接口和数据协议](AI.md)
-- Windows CI 检查格式、静态分析、前后端测试和 NSIS 构建。正式发布以及干净 Windows 设备安装或解压验收在阶段 9 执行。
+- Windows CI 检查格式、静态分析、前后端测试和 NSIS 构建，并生成免安装 ZIP 及 SHA-256。公开发行由人工确认。
+
+## 发布候选模块
+
+- `0009_release_preferences.sql` 为历史伴读消息增加引用模式。REST 请求在 Rust 组装，无引用模式从历史问句中移除引用字段，全文模式按原文索引顺序构造全文并检查容量。历史持久化不受请求上下文预算影响。
+- `demo` 使用固定 SHA-256 导入原始演示文件，解析器索引完成且所有原句均匹配后，以专用本地来源写入普通句子缓存。无网络任务或消费记录。
+- `preferences` 将主题和引导步骤放入应用元数据，界面使用 Windows/WebView2 系统主题及真实业务操作更新引导步骤。
+- `storage/backup` 从 SQLite Backup API 取得一致快照。归档包含版本、长度和哈希清单，由哈希推导文件名。恢复验证版本、库结构、SQLite 完整性和外键、文件清单和 PDF 哈希，完成校验后才提交新数据库。语音、词典、临时缓存、日志与 Windows 凭据独立保存。
 
 参考 [Tauri IPC](https://v2.tauri.app/develop/calling-rust/)、[SQLite `user_version`](https://www.sqlite.org/pragma.html#pragma_user_version)、[Tailwind CSS 的 Vite 集成](https://tailwindcss.com/docs/installation/using-vite)和 [Tauri Windows 安装程序文档](https://v2.tauri.app/distribute/windows-installer/)。

@@ -121,6 +121,12 @@ for (const offline of [false, true]) {
           exact: true,
         });
         await expect(saveRun).toHaveAttribute("aria-pressed", "false");
+        await expect(
+          first.getByRole("heading", { name: "run", exact: true }),
+        ).toBeVisible();
+        await expect(
+          first.getByRole("heading", { name: "running", exact: true }),
+        ).toHaveCount(0);
         const added = performance.now();
         await saveRun.click();
         await expect(
@@ -170,6 +176,13 @@ for (const offline of [false, true]) {
         await ambiguous
           .getByRole("button", { name: "选择收藏词条", exact: true })
           .click();
+        for (const lemma of ["leaf", "leave"])
+          await expect(
+            ambiguous.getByRole("heading", { name: lemma, exact: true }),
+          ).toBeVisible();
+        await expect(
+          ambiguous.getByRole("heading", { name: "leaves", exact: true }),
+        ).toHaveCount(0);
         await expect(
           ambiguous.getByRole("button", { name: "收藏 leaf", exact: true }),
         ).toBeVisible();
@@ -192,6 +205,10 @@ for (const offline of [false, true]) {
         const opened = performance.now();
         await vocabularyPage(page);
         await expect(word(page, "run")).toBeVisible();
+        await expect(word(page, "run")).toContainText("v.");
+        await expect(
+          word(page, "run").getByText("词形", { exact: true }),
+        ).toHaveCount(0);
         metrics.firstOpenMs = performance.now() - opened;
         expect(
           await dbQuery(
@@ -342,6 +359,7 @@ for (const offline of [false, true]) {
           words: 2,
           date: true,
           names: ["study", "run"],
+          positions: expect.arrayContaining(["n.", "v."]),
         });
         expect(artifacts[1].rows).toBeGreaterThanOrEqual(1);
         metrics.exports = artifacts;

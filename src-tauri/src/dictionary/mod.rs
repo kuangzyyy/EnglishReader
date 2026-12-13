@@ -41,11 +41,11 @@ pub(crate) struct FavoriteChoice {
 
 #[derive(Serialize)]
 struct Entry {
+    key: String,
     headword: String,
     matched: Match,
     senses: Vec<Sense>,
     pronunciations: Vec<Pronunciation>,
-    forms: Vec<Form>,
     collocations: Vec<String>,
 }
 
@@ -64,12 +64,6 @@ struct Pronunciation {
     accent: String,
     ipa: String,
     source: String,
-}
-
-#[derive(Serialize)]
-struct Form {
-    spelling: String,
-    tags: String,
 }
 
 impl Dictionary {
@@ -293,28 +287,17 @@ fn entry(
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut query = db.prepare_cached(
-        "SELECT spelling,tags FROM forms WHERE lemma=?1 AND form<>?1 ORDER BY form,tags",
-    )?;
-    let forms = query
-        .query_map([key], |row| {
-            Ok(Form {
-                spelling: row.get(0)?,
-                tags: row.get(1)?,
-            })
-        })?
-        .collect::<rusqlite::Result<_>>()?;
     let mut query =
         db.prepare_cached("SELECT phrase FROM collocations WHERE entry_id=?1 ORDER BY ordinal")?;
     let collocations = query
         .query_map([id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(Entry {
+        key: key.to_owned(),
         headword,
         matched,
         senses,
         pronunciations,
-        forms,
         collocations,
     })
 }

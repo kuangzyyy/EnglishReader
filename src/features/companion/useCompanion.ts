@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toAppError } from "../../shared/ipc";
 import { companion, companionMessage } from "./api";
-import type { Citation, SendAction, Thread, Turn } from "./api";
+import type {
+  Citation,
+  FullEstimate,
+  ReferenceMode,
+  SendAction,
+  Thread,
+  Turn,
+} from "./api";
 
 export type DraftCitation = Citation & { key: number; pending?: boolean };
 export type LiveAnswer = { answer: number; text: string };
@@ -15,6 +22,12 @@ export function useCompanion(document: number, open: boolean) {
   const [more, setMore] = useState(false);
   const [draft, setDraft] = useState("");
   const [citations, setCitations] = useState<DraftCitation[]>([]);
+  const [mode, setMode] = useState<ReferenceMode>("none");
+  const [full, setFull] = useState<{
+    question: string;
+    estimate?: FullEstimate;
+    error?: string;
+  }>();
   const [supplement, setSupplement] = useState(true);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<LiveAnswer>();
@@ -99,6 +112,7 @@ export function useCompanion(document: number, open: boolean) {
       setLoading(false);
       setDraft("");
       setCitations([]);
+      setMode("none");
       setTurns([]);
       setMore(false);
       if (thread !== null) void load(thread);
@@ -127,6 +141,8 @@ export function useCompanion(document: number, open: boolean) {
   }, [open, refresh, load, reportError]);
 
   function add(citation: Citation, enrichment?: Promise<Partial<Citation>>) {
+    setMode("selected");
+    window.dispatchEvent(new Event("tour-quote"));
     const id = ++citeKey.current;
     setCitations((items) => [
       ...items,
@@ -146,6 +162,26 @@ export function useCompanion(document: number, open: boolean) {
             );
         });
   }
+
+  useEffect(() => {
+    if (!open || mode !== "full") return;
+    let current = true;
+    const timer = window.setTimeout(() => {
+      void companion.fullEstimate(document, draft).then(
+        (estimate) => {
+          if (current) setFull({ question: draft, estimate });
+        },
+        (failure: unknown) => {
+          if (current)
+            setFull({ question: draft, error: toAppError(failure).message });
+        },
+      );
+    }, 230);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [document, draft, mode, open]);
 
   async function newThread() {
     try {
@@ -231,6 +267,9 @@ export function useCompanion(document: number, open: boolean) {
     draft,
     setDraft,
     citations,
+    mode,
+    setMode,
+    full: full?.question === draft ? full : undefined,
     supplement,
     setSupplement,
     busy,

@@ -154,6 +154,15 @@ export function TranslationGate({
           <p className="text-muted">
             全文译文通过完整性检查后，即可离线查句和中英对照阅读。
           </p>
+          {job &&
+            ["failed", "cancelled", "partial"].includes(job.state) &&
+            !job.readable && (
+              <p className="text-sm text-muted">
+                已保存的有效译文可用于补译。可在{" "}
+                <a href="#settings">软件设置</a>{" "}
+                更换模型，再回来估算并确认剩余任务。
+              </p>
+            )}
           <AnalysisStatus id={id} />
           {analysis?.status === "scan" && (
             <p role="status">

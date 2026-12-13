@@ -428,14 +428,19 @@ test("offline dictionary in a real Windows PDF reader with actual WASAPI playbac
     await back();
     await open(acl!);
     await expect(definition(app)).toHaveCount(0);
-    const left = await wordAt(app, "Although pre-trained", "Although");
+    const left = await wordAt(
+      app,
+      "Although pre-trained",
+      "Although",
+      "although",
+    );
     await esc();
-    const right = await wordAt(app, "Meanwhile", "Meanwhile");
+    const right = await wordAt(app, "Meanwhile", "Meanwhile", "meanwhile");
     expect(right.location.x).toBeGreaterThan(left.location.x + 50);
     await app.screenshot({ path: join(out, "two-column-definition.png") });
     await back();
     await open(single!);
-    await wordAt(app, "Quartz language practice", "Quartz");
+    await wordAt(app, "Quartz language practice", "Quartz", "quartz");
     await back();
     await open(dense!);
     await wordAt(app, "quality of the dataset", "dataset");
@@ -452,6 +457,20 @@ test("offline dictionary in a real Windows PDF reader with actual WASAPI playbac
     await expect(
       manual.getByRole("heading", { name: "study", exact: true }),
     ).toBeVisible();
+    await expect(
+      manual.getByRole("heading", { name: /^studies$/i }),
+    ).toHaveCount(0);
+    await expect(manual.locator(".definition-entry")).toHaveCount(1);
+    await expect(manual.getByText("词形", { exact: true })).toHaveCount(0);
+    await lookup("happy");
+    await expect(
+      manual.getByRole("heading", { name: "adj.", exact: true }),
+    ).toBeVisible();
+    await lookup("saw");
+    for (const lemma of ["saw", "see"])
+      await expect(
+        manual.getByRole("heading", { name: lemma, exact: true }),
+      ).toBeVisible();
     await lookup("zzzunattestedqlmnop");
     await expect(manual.getByText("本地词典未收录这个词。")).toBeVisible();
     await lookup("water");
@@ -515,10 +534,10 @@ test("offline dictionary in a real Windows PDF reader with actual WASAPI playbac
     }
     await lookup("bank");
     await expect(
-      manual.getByRole("heading", { name: "名词" }).first(),
+      manual.getByRole("heading", { name: "n.", exact: true }).first(),
     ).toBeVisible();
     await expect(
-      manual.getByRole("heading", { name: "动词" }).first(),
+      manual.getByRole("heading", { name: "v.", exact: true }).first(),
     ).toBeVisible();
     await manual
       .getByText("银行", { exact: false })

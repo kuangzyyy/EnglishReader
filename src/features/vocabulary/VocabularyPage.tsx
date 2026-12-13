@@ -1,8 +1,7 @@
 import { Download, Plus, Square, Trash2, Volume2 } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { toAppError } from "../../shared/ipc";
-import { positionLabel } from "../dictionary/DefinitionContents";
-import { dictionaryApi } from "../dictionary/service";
+import { dictionaryApi, positionLabel } from "../dictionary/service";
 import type { Lookup } from "../dictionary/service";
 import { useSpeech } from "../dictionary/speech";
 import { useVocabularyRevision, vocabulary } from "./api";
@@ -163,12 +162,6 @@ function WordRow({
           </ol>
         ) : (
           <p className="text-muted">暂无中文词典释义</p>
-        )}
-        {word.forms.length > 0 && (
-          <details className="text-sm text-muted">
-            <summary>词形</summary>
-            <span lang="en">{word.forms.join(" · ")}</span>
-          </details>
         )}
       </div>
       <button

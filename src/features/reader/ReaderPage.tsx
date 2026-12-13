@@ -71,9 +71,13 @@ function enqueueSave(id: number, save: () => Promise<void>) {
 export function DocumentReader({
   id,
   formal,
+  tourStep,
+  demoTranslation,
 }: {
   id: number;
   formal: boolean;
+  tourStep: number;
+  demoTranslation: boolean;
 }) {
   const [record, setRecord] = useState<ReadingDocument>();
   const [error, setError] = useState("");
@@ -96,7 +100,12 @@ export function DocumentReader({
   }, [id]);
 
   return record ? (
-    <DocumentSession record={record} formal={formal} />
+    <DocumentSession
+      record={record}
+      formal={formal}
+      tourStep={tourStep}
+      demoTranslation={demoTranslation}
+    />
   ) : (
     <main className="reader-opening">
       <a className="button" href="#library">
@@ -110,9 +119,13 @@ export function DocumentReader({
 function DocumentSession({
   record,
   formal,
+  tourStep,
+  demoTranslation,
 }: {
   record: ReadingDocument;
   formal: boolean;
+  tourStep: number;
+  demoTranslation: boolean;
 }) {
   const { document, progress: initial } = record;
   const id = document.id;
@@ -197,6 +210,10 @@ function DocumentSession({
     onOriginalSentence: closeChat,
   });
   const { close: closeTranslation, takePdf } = reading;
+  useEffect(() => {
+    if (tourStep >= 3 && tourStep <= 5 && preferences.mode !== "original")
+      updatePreferences({ mode: "original" });
+  }, [preferences.mode, tourStep, updatePreferences]);
 
   function openChat() {
     setFocused(false);
@@ -516,6 +533,9 @@ function DocumentSession({
     <main className="reader-shell" aria-label="PDF 阅读器">
       <div className="reader-titlebar">
         <h1 title={document.title}>{document.title}</h1>
+        {formal && demoTranslation && (
+          <small className="shrink-0 text-muted">随软件提供的演示译文</small>
+        )}
         {!formal && (
           <a className="scan-notice" href={`#translation/${id}`}>
             原文预览 · 查看翻译任务

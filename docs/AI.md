@@ -24,7 +24,21 @@ Rust 以解析器的段落和句子顺序编排目标。短文在输入、输出
 }
 ```
 
-返回批次标记必须匹配，所有编号在请求范围内，译文含中文且非空。重复编号的所有返回值都失效。即使顺序有变化，也按经过校验的编号匹配，从而区别重复的原句。译文保存按文档哈希、解析器版本、目标 ID 和原句哈希检查。截断时只读取已有正确批次前缀和完整编号行，保留可验证条目。剩余目标重新派发，重试逐步缩小批次。模型翻译的语义质量还需要独立样本核查。
+返回批次标记必须匹配，所有编号在请求范围内，结构化文本必须非空。合法译文可能只含约定保留的术语、姓名或公式；纯文本回退仍要求中文。重复编号的所有返回值都失效。译文保存按文档哈希、解析器版本、目标 ID 和原句哈希检查。截断时保留可验证完整行，其余目标缩小批次后补译。换模型时相同原句及分段可复用已保存的完整译文或已通过校验的片段。
+
+### 服务商模板
+
+| 服务商     | 默认 Base URL                                       | 官方文档                                                                                                               |
+| ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| OpenAI     | `https://api.openai.com/v1`                         | [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) |
+| DeepSeek   | `https://api.deepseek.com/v1`                       | [DeepSeek API](https://api-docs.deepseek.com/)                                                                         |
+| 通义千问   | `https://dashscope.aliyuncs.com/compatible-mode/v1` | [百炼端点和地域](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/base-url)                           |
+| 硅基流动   | `https://api.siliconflow.cn/v1`                     | [硅基流动接入](https://docs.siliconflow.cn/docs/userguide/quickstart)                                                  |
+| OpenRouter | `https://openrouter.ai/api/v1`                      | [OpenRouter API](https://openrouter.ai/developers)                                                                     |
+| Ollama     | `http://127.0.0.1:11434/v1`                         | [OpenAI 兼容接口](https://docs.ollama.com/api/openai-compatibility)                                                    |
+| LM Studio  | `http://127.0.0.1:1234/v1`                          | [本机兼容接口](https://lmstudio.ai/docs/developer/openai-compat)                                                       |
+
+可选自定义接口。模型名由用户填写。远程服务按各自要求使用 API 密钥；Ollama 一般只需要运行本机服务，LM Studio 启用认证时填写本机服务令牌。OpenAI API 和 ChatGPT 会员分别计费。 [OpenAI 账单说明](https://help.openai.com/en/articles/8156019)
 
 ## 数据升级与任务恢复
 

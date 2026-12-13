@@ -36,8 +36,14 @@ test("the Windows WebView navigates and reads actual SQLite storage over IPC", a
     const details = storage.getByRole("definition");
     await expect(details).toHaveText([
       "已就绪",
-      "8",
-      /io\.github\.englishreader\.desktop$/i,
+      "9",
+      new RegExp(
+        (
+          process.env.ENGLISHREADER_EXPECT_TEST_APP_ID ??
+          "io.github.englishreader.desktop"
+        ).replaceAll(".", "\\.") + "$",
+        "i",
+      ),
     ]);
     const dataDirectory = await details.nth(2).innerText();
     for (const folder of [

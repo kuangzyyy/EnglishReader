@@ -767,3 +767,92 @@ Windows 回归使用最终 NSIS 对应程序，核对相同的可执行文件 SH
 |   31 | Windows 发布构建      | 通过     | NSIS x64 47,255,993 B，SHA-256 见优化报告                                                         |
 |   32 | 真实 Windows 桌面     | 通过     | 发布程序完成 96/144 DPI 真实桌面功能回归，净机安装属于正式发布验证                                |
 |   33 | 优化报告和原始数据    | 通过     | 真实采样、取消时间、性能缺口和机器可读记录齐全，完整原始文件位于测试输出目录                      |
+
+### 词头与词性显示调整
+
+2026-12-13 更新 PDF 点词、主动查词、生词本、导出及打印。词性采用 `n.`、`v.`、`adj.`、`adv.` 等缩写。查词结果复用可靠词头选择，保持 `leaves` 对应 `leaf` 和 `leave` 的独立词条，省略屈折词形列表。现有收藏及词典索引无需迁移。
+
+`pnpm format:check`、`pnpm lint`、`pnpm typecheck`、`pnpm test`、Rust 格式检查、Clippy 和 Rust 单元测试通过。Windows 96 DPI 独立测试书架的 `pnpm test:dictionary` 和 `pnpm exec playwright test --config playwright.vocabulary.config.ts tests/vocabulary/windows.spec.ts` 共 3 项通过，覆盖原形、词性缩写、英美发音和导出。原生截图及测试日志位于 `test-results/word-display/`。`pnpm desktop:build` 生成 `src-tauri/target/release/bundle/nsis/EnglishReader_0.9.0_x64-setup.exe`。
+
+## 阶段 9 · 0.9.1 候选版 · 2026-12-13
+
+### 实现与恢复诊断
+
+新增服务商模板、无引用／选中引用／全文引用、可操作并可恢复的新手引导、三种主题、备份和恢复、F11 全屏及快捷键说明。随包只有用户提供的《The Arrow and the Song》原件和索引对应的 5 条预置译文记录。三节译文与原诗逐行对应，标题和作者也写入原有句子缓存。查词、查句和对照阅读使用本地资源，生词本与音频沿用既有数据。
+
+阶段 8 归档报告的教材 352/352、论文 688/695、密集文档 597/601 均复核。另以只读方式检查阶段 8 隔离库的后续残留任务，见教材 352/352、论文 686/695、密集文档 598/601。两个未完成任务最后均报 `ai_structure`，失败目标分布在引文、标题、表格和正文。旧日志可验证失败分类和次数，缺少足以逐句还原所有原始模型响应的记录。
+
+本阶段修正结构化译文对汉字的硬性检查，允许合法技术术语继续保留原文；姓名、数字、引用和公式匹配仍校验。批次截断保留已验证完整条目，重试分批并只发送缺失目标。新模型任务复用同一文档、索引和源哈希的已通过片段。复测既有结构化错误、乱序、重复编号、锚点错误、失败重试及断点恢复用例。未调用模型重跑阶段 8 长文，也未将旧任务标记为完成。
+
+备份采用带版本、清单、长度和 SHA-256 的无压缩归档。SQLite Backup API 保留正文译文、阅读记录、书签、生词、对话、用量与普通设置，排除凭据、临时文件及可重建缩略图。恢复用 SQLite 结构、完整性、外键和 PDF 哈希检查，校验失败时保留原库。Rust 破损归档测试与 Windows 原生对话框恢复分别验证了错误及正常路径。
+
+### 常规回归
+
+| 实际命令                                                                                                                                                                                                                                              | 结果和范围                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `pnpm format:check`、`pnpm lint`、`pnpm typecheck`                                                                                                                                                                                                    | 全部通过                                                                                                           |
+| `pnpm test`、`pnpm test:e2e`                                                                                                                                                                                                                          | Vitest 25 项、Chromium 集成 2 项通过                                                                               |
+| `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`、`cargo check --offline --locked --manifest-path src-tauri/Cargo.toml --all-targets`、`cargo clippy --offline --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | 全部通过                                                                                                           |
+| `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml`                                                                                                                                                                                  | 33 项通过，包括 v8→v9 迁移、归档损坏保护及还原                                                                     |
+| `pnpm test:desktop`、`pnpm test:windows`、`pnpm test:analysis`、`pnpm test:dictionary`                                                                                                                                                                | 独立 Windows 窗口各 1 项通过。真实导入、书架、阅读持久化、离线版式和英美 WASAPI 播放                               |
+| `pnpm exec playwright test --config playwright.translation.config.ts tests/translation/windows.spec.ts`                                                                                                                                               | 3 项通过，包括结构失败补译、错配恢复和凭据及零请求查词                                                             |
+| `pnpm exec playwright test --config playwright.translation.config.ts tests/translation/dpi.spec.ts`                                                                                                                                                   | 原生 144 DPI 1 项通过                                                                                              |
+| `pnpm exec playwright test --config playwright.reading.config.ts`、`pnpm exec playwright test --config playwright.companion.config.ts tests/companion/windows.spec.ts`                                                                                | 原生 96 DPI 各 1 项通过，包括已译文档离线阅读、跨页引用、流式、多轮、用量、取消、限流及重试                        |
+| `pnpm exec playwright test --config playwright.vocabulary.config.ts tests/vocabulary/windows.spec.ts`                                                                                                                                                 | 96 和 144 DPI 各 2 项通过。原形、收藏、搜索、排序、导出和实际 Windows 打印。初轮隔离夹具含引导收藏，清理后复测通过 |
+| `pnpm exec playwright test --config playwright.release.config.ts`                                                                                                                                                                                     | 原生 96/144 DPI 各 1 项通过，完整 15 步，恢复进度，零隐式请求，三种引用多轮，全文超限阻止，主题及备份恢复          |
+| `pnpm exec playwright test --config playwright.optimization.config.ts narrow.spec.ts`、`pnpm exec playwright test --config playwright.parser.config.ts`                                                                                               | 缩窄 Windows 窗口、浏览器版面解析集成各 1 项通过                                                                   |
+| `pnpm desktop:build`、`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1`                                                                                                                                               | NSIS 和免安装 x64 均生成，附 SHA-256                                                                               |
+
+真实回归使用 Windows x64 开发机（构建 26300.10251），窗口 DPI 由 Win32 读取，独立回归包仅更改应用标识以隔离书架。最终免安装 ZIP 另解压启动，验证原 PDF、缓存句译及快速切换 F11/Esc。96 和 144 DPI 的引导还覆盖普通、缩窄及最大化窗口。开发机已有 0.4.0 安装，保留该安装。没有可用的独立干净 Windows 环境，未执行安装、卸载及首次 WebView2 下载的净机测试。
+
+阶段 9 通过屏幕截图、Mock 网络包及数据库记录核对行为，原始日志、144 DPI 截图和三个实际引用模式位于 `test-results/stage9/`。README 保存的图为真实软件输出。未执行两小时耐久、长期循环、新增长文翻译实验或模型翻译质量评估。
+
+`pnpm exec playwright test --config playwright.vocabulary.config.ts tests/vocabulary/cancellation.spec.ts` 通过 1 项。原生 Windows 导出取消后，目标文件和临时分段均未留存。
+
+### 发布验收
+
+|   # | 项目                 | 结果               | 证据                                                                                                  |
+| --: | -------------------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
+|   1 | 全文失败恢复         | 通过               | 3 项结构化翻译 Windows Mock 回归                                                                      |
+|   2 | 复用已译内容         | 通过               | 针对缺失目标的请求清单及历史记录对照                                                                  |
+|   3 | 真实远程 HTTPS API   | 待验收             | 用户需在软件设置配置已授权在线凭据。未使用付费额度                                                    |
+|   4 | 服务商模板           | 通过               | 7 个默认地址及自定义切换实测                                                                          |
+|   5 | 三种伴读引用         | 通过               | 原生 UI 和本机请求正文核对                                                                            |
+|   6 | 全文无静默截断       | 通过               | 完整诗歌实际发送，多轮重复计入，超限禁用发送                                                          |
+|   7 | 首次使用引导         | 通过               | 96/144 DPI 完成 15 步和重启续引导                                                                     |
+|   8 | 聚光灯与真实交互     | 通过               | 实际点击、发音、双击、切换、拖选和收藏                                                                |
+|   9 | 唯一演示 PDF         | 通过               | 打包白名单和原样 SHA-256                                                                              |
+|  10 | 无 API 演示          | 通过               | 隔离资料库从预置缓存直接进入正式阅读                                                                  |
+|  11 | 引导零请求           | 通过               | 任务批次与伴读回答数保持不变                                                                          |
+|  12 | 跳过、退出、重看     | 通过               | 原生 UI 和数据库持久步骤复测                                                                          |
+|  13 | 深浅色和系统主题     | 通过               | 两种 DPI 切换和重载恢复，原 PDF 颜色保留                                                              |
+|  14 | 备份和恢复           | 通过               | 原生保存、打开、恢复及损坏归档保护                                                                    |
+|  15 | 备份排除 API Key     | 通过               | 配置测试凭据后检查实际归档，系统凭据存储独立                                                          |
+|  16 | 快捷键和说明         | 通过               | 软件内帮助及 Windows 真窗口 F11/Esc，原有阅读快捷键回归                                               |
+|  17 | 现有词典保持         | 通过               | 未更换资源，真实词典及生词本回归                                                                      |
+|  18 | 英美发音资源保持     | 通过               | 原版语音程序，WASAPI 回环验证双口音                                                                   |
+|  19 | 简洁生词本           | 通过               | 既有收藏管理、离线查词、导出和打印                                                                    |
+|  20 | 数据库完整性         | 通过               | `integrity_check` 为 `ok`，外键零违规，受测 PDF 与索引记录一致                                        |
+|  21 | 旧数据升级           | 通过               | schema 8→9 迁移夹具覆盖 PDF 记录、全文、阅读进度、书签、生词、聊天、普通 API 配置和用量               |
+|  22 | 已译文档离线         | 通过               | 离线回归从本地缓存打开和查句                                                                          |
+|  23 | 基础阅读零 Token     | 通过               | 阅读、查词、查句、对照和收藏未增加 Mock 请求                                                          |
+|  24 | 适用常规回归         | 通过               | 命令和结果见上表                                                                                      |
+|  25 | 真实 Windows 界面    | 通过               | 原生 WebView2 96/144 DPI，最终 ZIP 解压启动回归                                                       |
+|  26 | Windows x64 安装版   | 通过               | NSIS 安装程序构建并校验                                                                               |
+|  27 | Windows x64 免安装版 | 通过               | 真实 ZIP 通过白名单校验及解压启动                                                                     |
+|  28 | 干净 Windows 安装    | 待验收             | 当前无独立净机，保留已有安装                                                                          |
+|  29 | 第三方许可证         | 阻塞公开发布       | 演示 PDF 嵌入的 Content Credentials 附件授权待确认。其余分发声明和源码见许可文件                      |
+|  30 | 产物无私人数据及密钥 | 已检查，附件待确认 | 项目 Git 历史和打包白名单扫描未见常见密钥或私人数据库；仅分发用户指定演示原件，原件附件隐私核查待确认 |
+|  31 | GitHub 工作流及文档  | 通过本地检查       | 标签构建、CI 产物、Issue 表单和 Release Notes 已备；暂无远程仓库                                      |
+|  32 | 限制与阻塞项         | 通过               | 已记录在线 API、干净 Windows、无签名及原件附件授权                                                    |
+
+### 本地 Windows 构建产物
+
+位于 `release/0.9.1/`，校验文件为 `SHA256SUMS.txt`。
+
+| 文件                                  |     字节数 | SHA-256                                                            |
+| ------------------------------------- | ---------: | ------------------------------------------------------------------ |
+| `EnglishReader_0.9.1_x64-setup.exe`   | 47,430,859 | `90d8bce3e3b118d631c19028b69213679f33048ce5a21ac610bf98eab43656d5` |
+| `EnglishReader_0.9.1_windows-x64.zip` | 62,277,465 | `4cffb83ee3b11bf8e6f0f709ff6397402ecbfcba08dd975a51f26450d77dcc4e` |
+
+安装程序的 Authenticode 状态为 `NotSigned`，Windows 可能显示 SmartScreen。ZIP 的唯一 PDF 是演示原件，唯一 SQLite 文件为随包只读词典。阶段 8 和候选版的词典及 eSpeak NG 可执行文件哈希一致。正式发布仍需完成上述外部验收和授权。

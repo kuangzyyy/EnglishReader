@@ -1,29 +1,8 @@
 import { Square, Volume2 } from "lucide-react";
+import { positionLabel } from "./service";
 import type { Entry, Lookup, Voice } from "./service";
 import type { useSpeech } from "./speech";
 
-const positions: Record<string, string> = {
-  noun: "名词",
-  verb: "动词",
-  adj: "形容词",
-  adv: "副词",
-  name: "专有名词",
-  pron: "代词",
-  contraction: "缩合词",
-  det: "限定词",
-  prep: "介词",
-  conj: "连词",
-  phrase: "词组",
-  abbreviation: "缩写",
-  interj: "感叹词",
-  intj: "感叹词",
-  num: "数词",
-  article: "冠词",
-  prefix: "前缀",
-  suffix: "后缀",
-  particle: "小品词",
-};
-export const positionLabel = (pos: string) => positions[pos] ?? "词性未注明";
 const matchLabels = {
   exact: "精确词条",
   attested: "词典原形",
@@ -97,11 +76,9 @@ function PronunciationControls({
 function DictionaryEntry({
   entry,
   speech,
-  primary,
 }: {
   entry: Entry;
   speech: ReturnType<typeof useSpeech>;
-  primary: boolean;
 }) {
   const byPosition = new Map<string, Entry["senses"]>();
   for (const sense of entry.senses) {
@@ -109,14 +86,13 @@ function DictionaryEntry({
     if (group) group.push(sense);
     else byPosition.set(sense.pos, [sense]);
   }
-  const forms = [...new Set(entry.forms.map((form) => form.spelling))];
   return (
     <section className="definition-entry" aria-label={entry.headword}>
       <header>
-        <h3>{entry.headword}</h3>
+        <h3 lang="en">{entry.headword}</h3>
         <span className="definition-match">{matchLabels[entry.matched]}</span>
       </header>
-      {!primary && <PronunciationControls entry={entry} speech={speech} />}
+      <PronunciationControls entry={entry} speech={speech} />
       {[...byPosition].map(([pos, senses]) => (
         <div key={pos} className="definition-senses">
           <h4>{positionLabel(pos)}</h4>
@@ -142,13 +118,8 @@ function DictionaryEntry({
           </ol>
         </div>
       ))}
-      {forms.length > 0 && (
-        <p className="definition-forms">
-          <strong>词形</strong> {forms.join(" · ")}
-        </p>
-      )}
       {entry.collocations.length > 0 && (
-        <p className="definition-forms">
+        <p className="definition-collocations">
           <strong>收录的词组与搭配</strong> {entry.collocations.join(" · ")}
         </p>
       )}
@@ -193,21 +164,9 @@ export function DefinitionContents({
         )}
       </>
     );
-  const baseForms = result.entries.filter((entry) => entry.matched !== "exact");
-  const primary =
-    baseForms.find((entry) =>
-      entry.senses.some(
-        (sense) => sense.source === "cow" || sense.source === "wordnet",
-      ),
-    ) ??
-    baseForms[0] ??
-    result.entries[0]!;
+  const headwords = new Set(result.favoriteChoices.map((choice) => choice.key));
   return (
     <>
-      <p className="definition-source">
-        发音词 <strong>{primary.headword}</strong> · eSpeak NG 离线合成
-      </p>
-      <PronunciationControls entry={primary} speech={speech} />
       {speech.state && (
         <button
           type="button"
@@ -220,14 +179,11 @@ export function DefinitionContents({
         </button>
       )}
       {speech.error && <p role="alert">{speech.error}</p>}
-      {result.entries.map((entry) => (
-        <DictionaryEntry
-          key={entry.headword}
-          entry={entry}
-          primary={entry === primary}
-          speech={speech}
-        />
-      ))}
+      {result.entries
+        .filter((entry) => headwords.has(entry.key))
+        .map((entry) => (
+          <DictionaryEntry key={entry.headword} entry={entry} speech={speech} />
+        ))}
       <footer className="definition-source">
         第三方资源授权随安装包提供。
       </footer>

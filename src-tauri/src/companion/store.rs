@@ -123,28 +123,34 @@ pub fn last_question(
     db: &Connection,
     thread: i64,
     turn: i64,
-) -> Result<(String, Vec<Citation>), AppError> {
-    let (question, citations) = db
+) -> Result<(String, Vec<Citation>, context::ReferenceMode), AppError> {
+    let (question, citations, mode) = db
         .query_row(
-            "SELECT question,citations FROM chat_turns WHERE thread_id=?1 AND id=?2
+            "SELECT question,citations,reference_mode FROM chat_turns WHERE thread_id=?1 AND id=?2
         AND id=(SELECT max(id) FROM chat_turns WHERE thread_id=?1)",
             [thread, turn],
-            |r| Ok((r.get(0)?, r.get::<_, String>(1)?)),
+            |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)),
         )
         .optional()?
         .ok_or(AppError::Ai("chat_missing"))?;
     Ok((
         question,
         from_str(&citations).map_err(|_| AppError::Internal)?,
+        context::ReferenceMode::parse(&mode),
     ))
 }
 
-pub fn recent(db: &Connection, thread: i64, before: i64) -> Result<Vec<[Value; 2]>, AppError> {
-    let mut query = db.prepare_cached("SELECT t.question,t.citations,a.content FROM chat_turns t
+pub fn recent(
+    db: &Connection,
+    thread: i64,
+    before: i64,
+    include_selected: bool,
+) -> Result<Vec<[Value; 2]>, AppError> {
+    let mut query = db.prepare_cached("SELECT t.question,CASE WHEN ?3 AND t.reference_mode='selected' THEN t.citations ELSE '[]' END,a.content FROM chat_turns t
         JOIN chat_answers a ON a.id=(SELECT max(id) FROM chat_answers WHERE turn_id=t.id AND state='complete')
         WHERE t.thread_id=?1 AND t.id<?2 ORDER BY t.id DESC LIMIT 48")?;
     let mut history = Vec::new();
-    for row in query.query_map([thread, before], |r| {
+    for row in query.query_map(params![thread, before, include_selected], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
@@ -166,6 +172,7 @@ pub fn insert_turn(
     thread: i64,
     question: &str,
     citations: &[Citation],
+    mode: context::ReferenceMode,
 ) -> Result<i64, AppError> {
     let refs = serde_json::to_string(citations).map_err(|_| AppError::Internal)?;
     let title: String = question
@@ -181,8 +188,8 @@ pub fn insert_turn(
         params![thread, title],
     )?;
     db.execute(
-        "INSERT INTO chat_turns(thread_id,question,citations) VALUES(?1,?2,?3)",
-        params![thread, question, refs],
+        "INSERT INTO chat_turns(thread_id,question,citations,reference_mode) VALUES(?1,?2,?3,?4)",
+        params![thread, question, refs, mode.name()],
     )?;
     Ok(db.last_insert_rowid())
 }

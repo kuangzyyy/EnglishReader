@@ -3,13 +3,26 @@ import { useEffect, useState } from "react";
 import { getStorageStatus, toAppError } from "../../shared/ipc";
 import type { AppError, StorageStatus } from "../../shared/ipc";
 import { AiSettings } from "./AiSettings";
+import { BackupSettings } from "./BackupSettings";
+import { isTauri } from "@tauri-apps/api/core";
+import type { Theme } from "./preferences";
 
 type State =
   | { kind: "loading" }
   | { kind: "ready"; storage: StorageStatus }
   | { kind: "error"; error: AppError };
 
-export function SettingsPage() {
+export function SettingsPage({
+  theme,
+  setTheme,
+  replay,
+  preferenceError,
+}: {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+  replay: () => void;
+  preferenceError: string;
+}) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
 
@@ -77,6 +90,43 @@ export function SettingsPage() {
         )}
       </section>
       <AiSettings />
+      <section className="panel grid gap-3 p-6" aria-labelledby="display-title">
+        <h2 id="display-title">外观和帮助</h2>
+        <label className="grid max-w-xs gap-1">
+          主题
+          <select
+            className="field"
+            value={theme}
+            onChange={(event) => setTheme(event.target.value as Theme)}
+            disabled={!isTauri()}
+          >
+            <option value="system">跟随 Windows 系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        {preferenceError && <p role="alert">{preferenceError}</p>}
+        <button
+          className="button justify-self-start"
+          type="button"
+          onClick={replay}
+          disabled={!isTauri()}
+        >
+          重新查看新手引导
+        </button>
+        <details>
+          <summary>快捷键</summary>
+          <ul className="mt-2 list-inside list-disc">
+            <li>Ctrl+O 导入 PDF</li>
+            <li>Ctrl+F 搜索当前 PDF</li>
+            <li>Ctrl+C 复制所选原文</li>
+            <li>Ctrl++ 或 Ctrl+- 放大或缩小</li>
+            <li>Ctrl+D 添加书签</li>
+            <li>F11 切换全屏，Esc 退出全屏或关闭临时面板</li>
+          </ul>
+        </details>
+      </section>
+      {isTauri() && <BackupSettings />}
     </div>
   );
 }

@@ -16,7 +16,6 @@ export interface Word {
   positions: string[];
   gb: string[];
   us: string[];
-  forms: string[];
 }
 
 export interface Sheet {
