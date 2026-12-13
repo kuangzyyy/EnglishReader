@@ -848,11 +848,56 @@ Windows 回归使用最终 NSIS 对应程序，核对相同的可执行文件 SH
 
 ### 本地 Windows 构建产物
 
-位于 `release/0.9.1/`，校验文件为 `SHA256SUMS.txt`。
+下表记录阶段 9 首次构建。细波浪线版产物和校验文件位于 `release/0.9.1-refined-underline/`。
 
 | 文件                                  |     字节数 | SHA-256                                                            |
 | ------------------------------------- | ---------: | ------------------------------------------------------------------ |
 | `EnglishReader_0.9.1_x64-setup.exe`   | 47,430,859 | `90d8bce3e3b118d631c19028b69213679f33048ce5a21ac610bf98eab43656d5` |
 | `EnglishReader_0.9.1_windows-x64.zip` | 62,277,465 | `4cffb83ee3b11bf8e6f0f709ff6397402ecbfcba08dd975a51f26450d77dcc4e` |
 
-安装程序的 Authenticode 状态为 `NotSigned`，Windows 可能显示 SmartScreen。ZIP 的唯一 PDF 是演示原件，唯一 SQLite 文件为随包只读词典。阶段 8 和候选版的词典及 eSpeak NG 可执行文件哈希一致。正式发布仍需完成上述外部验收和授权。
+安装程序的 Authenticode 状态为 `NotSigned`，Windows 可能显示 SmartScreen。ZIP 的唯一 PDF 是演示原件，唯一 SQLite 文件为随包只读词典。阶段 8 和候选版的词典及 eSpeak NG 可执行文件哈希一致。此段记录 0.9.1 候选阶段的结论，1.0.0 发布条件见后文。
+
+### PDF 查词、查句标记调整
+
+2026-12-13 调整 PDF 查词和查句的原文标记，使用细黑色波浪线。沿每行绘制一条连续缓波，使用圆形端点并贴近字底，按 PDF 坐标跟随缩放和旋转。查词弹窗打开时优先显示单词的波浪线。查句成功后清除双击产生的原生单词选区，拖选复制继续可用。
+
+`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和前端构建通过。独立 Windows 窗口中通过 `pnpm test:dictionary` 与 `pnpm exec playwright test --config playwright.reading.config.ts`，覆盖跨行断词、跨页查句、缩放和四向旋转。演示 PDF 在浅色和深色下均核对了单词、句子波浪线。Windows 构建生成了 0.9.1 安装版、免安装版及 SHA-256 校验文件。
+
+### AI 设置与任务界面简化
+
+2026-12-13 移除全软件的模型用量计算、估算、费用统计、单价、输入输出额度和会话预算。开始翻译前仍需确认发送范围，任务页显示句子进度和任务操作。全文引用完整发送，服务商拒绝过长内容时提示调整引用范围或更换模型。
+
+SQLite 迁移 0010 移除旧额度设置，把因预算暂停的任务保留在暂停状态，待用户手动继续。旧译文、对话及其历史记录保留，新请求停止记录模型用量。自动化验证覆盖旧版数据库升级、外键检查和旧备份恢复。
+
+- `pnpm format:check`、`pnpm lint`、`pnpm typecheck`、Rust 格式检查、`cargo check --all-targets` 和 Clippy 均通过。
+- `pnpm test` 通过 25 项，`cargo test --offline --locked --manifest-path src-tauri/Cargo.toml` 通过 35 项，`pnpm test:e2e` 通过 2 项。
+- 在独立 Windows 发布配置窗口使用本机模拟服务运行 Playwright 翻译测试 3 项、伴读测试 1 项及发布回归 1 项，全部通过。覆盖多批次暂停和重启、仅补译缺失句子、三种引用模式、过长全文错误、离线演示和备份。未调用远程付费 API。
+- `pnpm desktop:build` 生成 Windows x64 NSIS 安装版。打包脚本生成免安装 ZIP 与校验文件，输出目录为 `release/0.9.1-simple-ai/`。
+
+## EnglishReader 1.0.0 发布验收
+
+2026-12-13 核对基准提交 `b3eee8b1eff755f3e9772123ec11378c0f810f5b` 及已验收的本地标记和 AI 设置调整。应用版本统一为 1.0.0，保留同一应用标识与 Windows 用户数据目录。当前界面没有单独的关于页，应用和安装程序的文件版本均核对为 1.0.0。依赖版本保持锁定，`pnpm install --offline --lockfile-only --frozen-lockfile` 通过。Git 历史审查覆盖 10 个可达提交，未发现常见密钥匹配、用户数据库或私人 PDF。唯一跟踪的 PDF 与用户提供的演示原件字节一致。历史中的绝对 Windows 路径匹配项是浏览器用例的虚构路径。
+
+| 验证                                                                                                                          | 结果                                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm format:check`、`pnpm lint`、`pnpm typecheck`                                                                            | 通过                                                                                                                                                                     |
+| `pnpm test`、`pnpm test:e2e`                                                                                                  | 分别通过 25 项和 2 项                                                                                                                                                    |
+| Rust 格式检查、`cargo check --offline --locked --all-targets`、`cargo clippy --offline --locked --all-targets -- -D warnings` | 通过                                                                                                                                                                     |
+| `cargo test --offline --locked --manifest-path src-tauri/Cargo.toml`                                                          | 35 项通过，含迁移、原有缓存与备份回归                                                                                                                                    |
+| 精确 ZIP 冒烟                                                                                                                 | 用实际产物解压启动，在本机 Windows 11 x64 26H2（26300.10251）的隔离数据目录验证首次引导、PDF 渲染、离线词典和缓存查句。版本 1.0.0，数据库版本 10，测试目录没有 API Key。 |
+| 安装程序冒烟                                                                                                                  | 实际 EXE 可打开安装首屏，程序文件版本为 1.0.0，Authenticode 为 NotSigned。开发机已有 0.4.0 安装，退出首屏以保留既有安装。                                                |
+| 资源及校验                                                                                                                    | ZIP 共 169 个文件，通过清单、CRC 和 SHA-256 校验。词典和语音文件哈希与 0.9.1 一致。确认演示 PDF 和译文、eSpeak NG 对应源码及各字体授权材料。                             |
+| 远程 HTTPS API                                                                                                                | 待验收。用户体验确认及本机模拟服务记录均已核对，暂无远程 HTTPS 专项记录，本次未发出付费 API 请求。                                                                       |
+| 干净 Windows                                                                                                                  | 待验收。本机无可用 Windows Sandbox 或干净虚拟机，已有开发工具和 WebView2。                                                                                               |
+| GitHub                                                                                                                        | 已验证连接账户。Windows x64 工作流配置及固定 Actions 提交已核对，实际结果以推送后版本标签对应的检查为准。                                                                |
+
+正式发布保留已有验收的 Windows x64 产物。真实远程 HTTPS API 和干净 Windows 专项待验证，均已在 README 和 Release Notes 披露。
+
+`pnpm desktop:build` 与 `scripts/package-windows.ps1` 已生成以下本地产物，目录为 `release/1.0.0/`。
+
+| 文件                                  |     字节数 | SHA-256                                                            |
+| ------------------------------------- | ---------: | ------------------------------------------------------------------ |
+| `EnglishReader_1.0.0_x64-setup.exe`   | 50,372,832 | `913087659d89ea07e3d094ca657a7875b73620413a01fd6c607376c08fa96bf8` |
+| `EnglishReader_1.0.0_windows-x64.zip` | 65,195,607 | `389be62c0e913a408ea0d008f8bc447998cec88b6b9117b05107c2c387f76e10` |
+
+[演示 PDF 审查及发布条件](RELEASE.md)

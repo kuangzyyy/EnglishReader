@@ -99,14 +99,6 @@
   overflow: hidden;
 }
 
-.dictionary-mark {
-  position: fixed;
-  pointer-events: none;
-  z-index: 11;
-  background: #6fb88858;
-  box-shadow: inset 0 -2px #2f8052b0;
-  border-radius: 2px;
-}
 .dictionary-popover {
   position: fixed;
   z-index: 12;
@@ -582,6 +574,23 @@
   box-shadow: 0 1px 4px #192b2380;
 }
 
+.pdf-text-underline {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  fill: none;
+  stroke: #141414;
+  stroke-width: 0.95px;
+  stroke-linecap: round;
+}
+.reader-canvas:has(> [data-mark="word"]) > [data-mark="sentence"] {
+  visibility: hidden;
+}
+
 .reading-pane {
   @apply flex min-h-0 shrink-0 flex-col overflow-hidden bg-panel;
   width: min(var(--reading-pane-width, 420px), 53cqw);
@@ -840,12 +849,6 @@
 .parallel-caption,
 .parallel-footnote {
   @apply text-[0.88em];
-}
-.sentence-highlight {
-  @apply pointer-events-none absolute inset-0 overflow-hidden;
-}
-.sentence-highlight span {
-  @apply absolute rounded-sm border-b border-[#b58620] bg-[#ffce6196];
 }
 
 @container (max-width: 820px) {

@@ -15,6 +15,7 @@ import { usePageHit } from "../analysis/usePageHit";
 import { useTextGestures } from "../analysis/text-gesture";
 import type { TextGesture } from "../analysis/text-gesture";
 import type { Viewer } from "../reader/viewer";
+import { TextUnderlines } from "../reader/TextUnderlines";
 import { DefinitionContents } from "./DefinitionContents";
 import { placeDefinition } from "./placement";
 import { dictionaryApi } from "./service";
@@ -241,96 +242,98 @@ export function DictionaryLayer({
   }, [visible, picked, request, viewer]);
 
   if (!visible) return null;
-  return createPortal(
-    <>
-      {picked &&
-        screenBoxes(viewer.current, picked).map(([x1, y1, x2, y2], index) => (
-          <span
-            className="dictionary-mark"
-            aria-hidden="true"
-            key={index}
-            style={{ left: x1, top: y1, width: x2 - x1, height: y2 - y1 }}
-          />
-        ))}
-      <section
-        ref={panel}
-        role="dialog"
-        aria-label={manual ? "查词典" : "单词释义"}
-        className="dictionary-popover panel"
-        data-occurrence={picked?.word.id}
-        data-sentence={picked?.sentence?.id}
-        data-arbitration-ms={picked?.arbitrationMs}
-        data-query-ms={request?.result?.queryMs}
-        data-dictionary-open-ms={request?.result?.openMs}
-      >
-        <header className="dictionary-heading">
-          <h2>{manual ? "查词典" : "单词释义"}</h2>
-          <div className="flex items-center gap-1">
-            {request?.result && (
-              <FavoriteControl
-                key={request.started}
-                choices={request.result.favoriteChoices}
-              />
-            )}
-            {picked && onQuote && (
-              <button
-                type="button"
-                className="button"
-                onClick={() => {
-                  onQuote(picked.word, picked.sentence);
-                  dismiss();
-                }}
-              >
-                向 AI 提问
-              </button>
-            )}
+  const popup = createPortal(
+    <section
+      ref={panel}
+      role="dialog"
+      aria-label={manual ? "查词典" : "单词释义"}
+      className="dictionary-popover panel"
+      data-occurrence={picked?.word.id}
+      data-sentence={picked?.sentence?.id}
+      data-arbitration-ms={picked?.arbitrationMs}
+      data-query-ms={request?.result?.queryMs}
+      data-dictionary-open-ms={request?.result?.openMs}
+    >
+      <header className="dictionary-heading">
+        <h2>{manual ? "查词典" : "单词释义"}</h2>
+        <div className="flex items-center gap-1">
+          {request?.result && (
+            <FavoriteControl
+              key={request.started}
+              choices={request.result.favoriteChoices}
+            />
+          )}
+          {picked && onQuote && (
             <button
               type="button"
-              className="icon-button"
-              aria-label="关闭查词"
-              onClick={dismiss}
+              className="button"
+              onClick={() => {
+                onQuote(picked.word, picked.sentence);
+                dismiss();
+              }}
             >
-              <X size={17} aria-hidden="true" />
+              向 AI 提问
             </button>
-          </div>
-        </header>
-        {manual && (
-          <form
-            className="dictionary-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (input.trim()) lookup(input);
-            }}
+          )}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="关闭查词"
+            onClick={dismiss}
           >
-            <input
-              type="text"
-              className="field"
-              ref={field}
-              maxLength={80}
-              value={input}
-              onChange={(event) => setInput(event.currentTarget.value)}
-              aria-label="词典搜索"
-              placeholder="输入英文单词"
-              spellCheck={false}
-            />
-            <button type="submit" className="button" disabled={!input.trim()}>
-              查询
-            </button>
-          </form>
-        )}
-        <h3 className="mt-3 text-sm text-muted">本地英汉词典</h3>
-        <DefinitionContents
-          {...(request?.result ? { result: request.result } : {})}
-          pending={request?.pending ?? false}
-          error={request?.error ?? ""}
-          speech={speech}
-          onSuggestion={(suggestion) => {
-            if (manual) setInput(suggestion);
-            lookup(suggestion);
+            <X size={17} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      {manual && (
+        <form
+          className="dictionary-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (input.trim()) lookup(input);
           }}
-        />
-      </section>
-    </>,
+        >
+          <input
+            type="text"
+            className="field"
+            ref={field}
+            maxLength={80}
+            value={input}
+            onChange={(event) => setInput(event.currentTarget.value)}
+            aria-label="词典搜索"
+            placeholder="输入英文单词"
+            spellCheck={false}
+          />
+          <button type="submit" className="button" disabled={!input.trim()}>
+            查询
+          </button>
+        </form>
+      )}
+      <h3 className="mt-3 text-sm text-muted">本地英汉词典</h3>
+      <DefinitionContents
+        {...(request?.result ? { result: request.result } : {})}
+        pending={request?.pending ?? false}
+        error={request?.error ?? ""}
+        speech={speech}
+        onSuggestion={(suggestion) => {
+          if (manual) setInput(suggestion);
+          lookup(suggestion);
+        }}
+      />
+    </section>,
     document.body,
+  );
+  return (
+    <>
+      {picked && (
+        <TextUnderlines
+          mark="word"
+          regions={picked.word.regions}
+          scroll={scroll}
+          viewer={viewer}
+        />
+      )}
+      {popup}
+    </>
   );
 }

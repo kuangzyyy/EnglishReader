@@ -1,19 +1,27 @@
 # EnglishReader
 
-EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应用保留原始 PDF 版式，支持本地英汉词典、英美离线发音、AI 全文翻译、中英对照阅读及通用 AI 伴读。
+EnglishReader 是面向中文用户的免费、开源 Windows 英文 PDF 阅读器。应用保留 PDF 原始版式，提供 AI 全文翻译、本地英汉词典、英美离线发音、中英对照和 AI 伴读。
 
-当前版本为 `0.9.1` 候选版。Windows x64 提供 EXE 安装版及 ZIP 免安装版。普通用户使用在线服务无需安装开发工具或本地模型。首次启动可用《The Arrow and the Song》和随包译文体验主要阅读功能。 [安装、WebView2 和快速使用](docs/USER_GUIDE.md) · [发布准备及验证限制](docs/RELEASE.md)
+## 下载和安装
 
-使用全文翻译或伴读时，在「软件设置 → AI 服务」选择服务商、填写 Base URL、API 密钥和模型名称，再测试连接。密钥由 Windows 凭据管理器保存。ChatGPT 会员与 OpenAI API 分别计费。 [接口、费用和隐私](docs/AI.md)
+Windows x64 提供 EXE 安装版和 ZIP 免安装版。双击安装程序，或解压整个 ZIP 后运行 `englishreader.exe`。需要 WebView2 Runtime，使用在线 API 无需开发工具或本地模型。未签名的安装包可能触发 Windows SmartScreen 提示。 [安装和 WebView2](docs/USER_GUIDE.md) · [发布状态](docs/RELEASE.md)
 
-导入后，书架显示文本解析和翻译任务的进度。点击书卡进入任务，查看预计用量、确认发送范围并开始翻译。全部目标完成后可进入正式阅读，也可先「预览原始 PDF」。无文本层的扫描页支持原文预览。密码保护的 PDF 需先解密。
+[下载 EnglishReader 1.0.0](https://github.com/kuangzyyy/EnglishReader/releases/tag/v1.0.0)
+
+## 开始使用
+
+首次启动可跟随交互式引导打开《The Arrow and the Song》，用随软件提供的中文译文体验查词、查句和中英对照。
+
+使用全文翻译或伴读时，在「软件设置 → AI 服务」选择服务商、填写 Base URL、API 密钥和模型名称，再测试连接。密钥由 Windows 凭据管理器保存。在线模型服务可能产生费用，ChatGPT 会员与 OpenAI API 分别计费。 [接口、费用和隐私](docs/AI.md)
+
+导入后，书架显示文本解析和翻译任务的进度。点击书卡进入任务，确认发送范围并开始翻译。全部目标完成后可进入正式阅读，也可先「预览原始 PDF」。无文本层的扫描页支持原文预览。密码保护的 PDF 需先解密。
 
 - 单击 PDF 单词打开本地词典。双击单词查看完整句子的本地译文，支持逐句切换、定位原文和复制中英文。
 - 点亮查词窗口的星形可收藏词典原形。生词本支持离线英文与中文搜索、英美发音和批量管理，可保存 CSV、Excel 和 A4 PDF，也可直接打印。 [生词本与导出说明](docs/VOCABULARY.md)
 - 在工具栏选择「中英对照」。右侧按文档顺序显示已缓存的译文。点击中文句子或段落类别可定位 PDF，拖动垂直分隔条可调整宽度。
 - 「同步滚动」默认开启。关闭后两侧可独立滚动，点击定位仍然可用。中文字号和阅读位置按文档保存。
 - 查句和对照阅读直接读取 SQLite。更换模型或删除 API 密钥后，已有译文可以继续离线阅读。
-- 「AI 伴读」有三种引用模式。可以不引用文档、引用选中的一个或多个片段，或引用全文。仅按发送、重试或重新生成时访问服务。全文容量不足时会显示估算与错误。 [伴读使用和数据范围](docs/COMPANION.md)
+- 「AI 伴读」有三种引用模式。可以不引用文档、引用选中的一个或多个片段，或引用全文。仅按发送、重试或重新生成时访问服务。全文过长时会提示缩小引用范围或更换模型。 [伴读使用和数据范围](docs/COMPANION.md)
 - 外观支持浅色、深色及跟随系统。PDF 保留原始颜色。设置可导出和恢复本地数据备份，备份保留已保存译文，API Key 由系统凭据管理器独立保存。
 - 普通阅读快捷键包括 Ctrl+O 导入、Ctrl+F 搜索、Ctrl+C 复制、Ctrl++/Ctrl+- 缩放、Ctrl+D 书签、F11 全屏和 Esc 退出临时界面。
 
@@ -23,7 +31,17 @@ EnglishReader 是面向中文用户的开源 Windows 英文 PDF 阅读器。应�
 
 [深色中英对照](docs/images/reader-dark.png) · [首次引导的单击查词步骤](docs/images/tour-lookup.png)
 
-## Windows 开发
+## 隐私、限制和许可
+
+书架、PDF、译文、生词及伴读历史存放在本机。只有确认翻译或主动发送伴读时，相关文本才会发给所选服务商。已经翻译完成的文档可以离线阅读。
+
+软件不支持 OCR。扫描件可预览，复杂表格、公式和特殊排版可能影响文本提取或翻译。本地词典覆盖范围有限，查不到的词会明确标明。
+
+真实远程 HTTPS API 尚未完成专项验证，已有回归使用本机模拟服务。当前在 Windows 11 x64 开发机验证了免安装启动和安装程序首屏。干净 Windows 环境的完整安装、首次部署 WebView2 和卸载仍待验证。 [验收记录](docs/PROGRESS.md)
+
+项目代码采用 [MIT 许可证](LICENSE)。随包字体、数据及独立语音程序适用各自条款。 [第三方许可](THIRD_PARTY_NOTICES.md)
+
+## 从源码构建
 
 本项目以 Windows x64 为构建和验证目标。开发需要 [Node.js 24 LTS](https://nodejs.org/en/download/archive/v24.22.3)、pnpm 11.25.0、[Rustup](https://rustup.rs/)、Visual Studio C++ Build Tools（x64 MSVC 和 Windows SDK）以及 WebView2 Runtime。详见 [Tauri 官方前置要求](https://v2.tauri.app/start/prerequisites/)。`rust-toolchain.toml` 固定 Rust 版本和所需组件。
 
@@ -55,7 +73,7 @@ pnpm desktop:build
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-windows.ps1
 ```
 
-构建输出到 `src-tauri/target/release/`，打包文件和哈希写入 `release/0.9.1/`。许可证及署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+构建输出到 `src-tauri/target/release/`，打包文件和哈希写入 `release/1.0.0/`。许可证及署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 开发构建使用 Python 3.12+ 准备词典，并通过 CMake 和 MSVC 构建离线语音。首次准备会下载固定版本的上游数据及语音源码，校验后保存在工作区缓存。直接运行发布版 exe 时请保留同目录的 `offline` 文件夹。安装包会自动部署这些资源。 [词典构建及资源](docs/DICTIONARY.md) · [随包授权](resources/THIRD_PARTY.md)
 

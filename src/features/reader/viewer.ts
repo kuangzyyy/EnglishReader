@@ -316,6 +316,22 @@ export async function createViewer(
         Math.max(a.y, b.y),
       ];
     },
+    clientUnderline(page: number, [left, bottom, right, top]: Box) {
+      const view = viewer.getPageView(page - 1);
+      if (!view?.div.isConnected || !view.pdfPage) return null;
+      const bounds = view.div.getBoundingClientRect();
+      const project = (x: number, y: number) =>
+        pdfToScreen({ x, y }, bounds, view.viewport);
+      const start = project(left, bottom);
+      const end = project(right, bottom);
+      const upper = project(left, top);
+      return {
+        ...start,
+        length: Math.hypot(end.x - start.x, end.y - start.y),
+        angle: (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI,
+        height: Math.hypot(upper.x - start.x, upper.y - start.y),
+      };
+    },
     pdfAt(page: number, screen: ScreenPoint): ScreenPoint | null {
       const view = viewer.getPageView(page - 1);
       if (!view?.div.isConnected || !view.pdfPage) return null;

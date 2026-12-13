@@ -330,13 +330,16 @@ test("offline dictionary in a real Windows PDF reader with actual WASAPI playbac
     );
     expect(next.id).not.toBe(first.id);
     const split = await wordAt(app, "Our infor-", "infor", "information");
-    await expect(app.locator(".dictionary-mark")).toHaveCount(2);
     expect(
       (await wordAt(app, "mation retrieval", "mation", "information")).id,
     ).toBe(split.id);
+    const underlines = app.locator('[data-mark="word"] path[d]');
+    await expect(underlines).toHaveCount(2);
+    await expect(underlines.first()).toHaveCSS("stroke-width", "0.95px");
+    await expect(underlines.first()).toHaveCSS("stroke-linecap", "round");
     await app.screenshot({ path: join(out, "pdf-definition.png") });
     await esc();
-    await expect(app.locator(".dictionary-mark")).toHaveCount(0);
+    await expect(underlines).toHaveCount(0);
     await wordAt(app, "Precision weights", "WWW");
     const view = (await app.getByLabel("阅读区域").boundingBox())!;
     await app.mouse.click(view.x + 15, view.y + 15);

@@ -69,7 +69,7 @@ PDF.js Viewer 按视口优先调度页面，连续模式保留轻量页容器，
 
 `src/features/companion/` 管理引用、输入、对话、流式反馈、消息渲染及历史。任意选区使用 PDF.js 原生文本层的 DOM Range 保留实际选中文本，从起始页视口逆变换得到定位坐标。句子及单词引用沿用解析索引与原始字形文本。句子语境与本地译文以辅助字段展示，可在发送时排除。右侧标签共用阅读面板宽度。
 
-`src-tauri/src/companion/` 通过独立 IPC 处理离线历史和用户主动发送。请求使用现有规范化端点、Windows Credential Manager 与 Chat Completions 错误映射。按预算保留最近的已完成问答和完整显式引用，支持可选会话预算。异步 WinHTTP 流按字节读取 SSE，增量通过 Tauri Channel 上送。停止请求会关闭该 WinHTTP 请求句柄，切换会话或文档时用请求归属和序号过滤更新。 [伴读协议和提示词](COMPANION.md)
+`src-tauri/src/companion/` 通过独立 IPC 处理离线历史和用户主动发送。请求使用现有规范化端点、Windows Credential Manager 与 Chat Completions 错误映射。按实际内容大小保留最近的已完成问答和完整显式引用。异步 WinHTTP 流按字节读取 SSE，增量通过 Tauri Channel 上送。停止请求会关闭该 WinHTTP 请求句柄，切换会话或文档时用请求归属和序号过滤更新。 [伴读协议和提示词](COMPANION.md)
 
 `0006_companion.sql` 新增 `chat_threads`、`chat_turns` 和 `chat_answers`。会话属于单一文档，用户问题及引用快照事务性写入，每次再生成拥有独立回答行。增量阶段保存可恢复的内容，启动把未确认结束的旧回答标记为失败。删除文档通过外键清理对话。
 
@@ -88,14 +88,15 @@ PDF.js Viewer 按视口优先调度页面，连续模式保留轻量页容器，
 ## 后续边界
 
 - 后续词典和译文以单词出现 ID、句子 ID 及解析器版本为引用。重新解析时保留旧版本索引以供关联迁移。
-- `src-tauri/src/translation/` 负责服务配置、Windows Credential Manager、WinHTTP 请求、分批估算、结构化结果校验、队列和永久缓存。`src/features/translation/` 负责正式阅读准入、估算确认和任务展示。
+- `src-tauri/src/translation/` 负责服务配置、Windows Credential Manager、WinHTTP 请求、按文本大小分批、结构化结果校验、队列和永久缓存。`src/features/translation/` 负责正式阅读准入、确认发送范围和任务展示。
 - 版面、段落及句词边界统一使用 PDF.js 原始矩阵、页框及字体度量。DOM 字形数据只参与显示区域与命中。解析器 v2 重新索引既有文档，保留旧行。任务及缓存按文档哈希、解析器版本、目标 ID 和源哈希校验。
-- 并发派发在 SQLite 事务内预留批次和预算，完成后原子提交有效条目。崩溃恢复将结果不明的在途请求标为不确定，保存成功的条目保持有效。 [AI 接口和数据协议](AI.md)
+- 并发派发在 SQLite 事务内登记批次，完成后原子提交有效条目。崩溃恢复将结果不明的在途请求标为不确定，保存成功的条目保持有效。 [AI 接口和数据协议](AI.md)
 - Windows CI 检查格式、静态分析、前后端测试和 NSIS 构建，并生成免安装 ZIP 及 SHA-256。公开发行由人工确认。
 
 ## 发布候选模块
 
-- `0009_release_preferences.sql` 为历史伴读消息增加引用模式。REST 请求在 Rust 组装，无引用模式从历史问句中移除引用字段，全文模式按原文索引顺序构造全文并检查容量。历史持久化不受请求上下文预算影响。
+- `0009_release_preferences.sql` 为历史伴读消息增加引用模式。REST 请求在 Rust 组装，无引用模式从历史问句中移除引用字段，全文模式按原文索引顺序构造全文，请求过长时提示用户。完整对话历史保存在本地。
+- `0010_simplify_ai_settings.sql` 移除历史额度设置并把预算暂停的任务转为普通暂停。旧版备份在校验后迁移，再恢复到当前资料库。
 - `demo` 使用固定 SHA-256 导入原始演示文件，解析器索引完成且所有原句均匹配后，以专用本地来源写入普通句子缓存。无网络任务或消费记录。
 - `preferences` 将主题和引导步骤放入应用元数据，界面使用 Windows/WebView2 系统主题及真实业务操作更新引导步骤。
 - `storage/backup` 从 SQLite Backup API 取得一致快照。归档包含版本、长度和哈希清单，由哈希推导文件名。恢复验证版本、库结构、SQLite 完整性和外键、文件清单和 PDF 哈希，完成校验后才提交新数据库。语音、词典、临时缓存、日志与 Windows 凭据独立保存。

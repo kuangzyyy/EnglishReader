@@ -14,6 +14,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0007_vocabulary.sql"),
     include_str!("../../migrations/0008_sentence_translation.sql"),
     include_str!("../../migrations/0009_release_preferences.sql"),
+    include_str!("../../migrations/0010_simplify_ai_settings.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, AppError> {
@@ -85,7 +86,7 @@ mod tests {
         .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 9);
+        assert_eq!(version(&db).unwrap(), MIGRATIONS.len() as u32);
         let preserved = db
             .query_row(
                 "SELECT json_array((SELECT file_name FROM documents),(SELECT page FROM reading_progress),
@@ -116,6 +117,63 @@ mod tests {
     }
 
     #[test]
+    fn pauses_budget_jobs_and_preserves_their_profile_and_cached_translation() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        migrate(&mut db, &MIGRATIONS[..9]).unwrap();
+        db.execute_batch(
+            r#"INSERT INTO documents(id,sha256,local_path,file_name,title,page_count,byte_size)
+                 VALUES(1,printf('%064d',1),printf('%064d.pdf',1),'test.pdf','Test',1,100);
+               INSERT INTO analysis_jobs(document_id,parser_version) VALUES(1,2);
+               INSERT INTO ai_profiles(id,saved) VALUES('legacy',
+                 '{"baseUrl":"https://example.com/v1","model":"legacy-model","localHttp":false,"parallel":3,"timeoutSeconds":90,"retries":3,"contextTokens":2048,
+                   "outputTokens":512,"inputPrice":1,"outputPrice":2,"chatInputTokens":1024,
+                   "chatHistoryTokens":128,"chatSessionTokens":3000,"chatSessionCost":0.4}');
+               INSERT INTO app_metadata VALUES('ai_profile','legacy');
+               INSERT INTO translation_jobs(id,document_id,document_hash,parser_version,prompt_version,profile_id,state,scope,estimate,token_limit,cost_limit,error)
+                 SELECT 1,1,sha256,2,2,'legacy','budget','{}','{}',5000,1.0,'ai_budget' FROM documents;
+               INSERT INTO translation_sources VALUES(1,'s','sentence','hash',printf('%064d',1),1);
+               INSERT INTO translation_units(job_id,target,part,source,state,answer,generation)
+                 VALUES(1,'s',1,'{}','done','已保存的译文。',1);"#,
+        )
+        .unwrap();
+
+        migrate(&mut db, MIGRATIONS).unwrap();
+        let status: String = db
+            .query_row(
+                "SELECT json_array(translation_jobs.state,token_limit,cost_limit,error,profile_id,answer)
+                 FROM translation_jobs JOIN translation_units ON job_id=translation_jobs.id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            status,
+            r#"["paused",null,null,null,"legacy","已保存的译文。"]"#
+        );
+        let (id, profile) = crate::translation::config::active_record(&db)
+            .unwrap()
+            .unwrap();
+        assert_eq!(id, "legacy");
+        assert_eq!(profile.model, "legacy-model");
+        let saved: String = db
+            .query_row("SELECT saved FROM ai_profiles WHERE id='legacy'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap(),
+            serde_json::json!({"baseUrl":"https://example.com/v1","model":"legacy-model","localHttp":false,"parallel":3,"timeoutSeconds":90,"retries":3})
+        );
+        assert!(
+            !db.prepare("PRAGMA foreign_key_check")
+                .unwrap()
+                .exists([])
+                .unwrap()
+        );
+    }
+
+    #[test]
     fn writes_and_reads_persistent_test_data_after_reopening() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("test.sqlite3");
@@ -129,7 +187,7 @@ mod tests {
         drop(connection);
 
         let connection = open(&path).unwrap();
-        assert_eq!(version(&connection).unwrap(), 9);
+        assert_eq!(version(&connection).unwrap(), MIGRATIONS.len() as u32);
         let value: String = connection
             .query_row(
                 "SELECT value FROM app_metadata WHERE key = ?1",
@@ -341,7 +399,7 @@ mod tests {
         .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 9);
+        assert_eq!(version(&db).unwrap(), MIGRATIONS.len() as u32);
         assert_eq!(
             db.query_row(
                 "SELECT value FROM app_metadata WHERE key='legacy_probe'",
@@ -377,7 +435,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        assert_eq!(version(&db).unwrap(), 9);
+        assert_eq!(version(&db).unwrap(), MIGRATIONS.len() as u32);
         let existing: (u32, f64, u32) = db
             .query_row(
                 "SELECT page,scale,rotation FROM reading_progress WHERE document_id=1",
@@ -414,7 +472,7 @@ mod tests {
             .unwrap();
         drop(db);
         let db = open(&path).unwrap();
-        assert_eq!(version(&db).unwrap(), 9);
+        assert_eq!(version(&db).unwrap(), MIGRATIONS.len() as u32);
         db.execute(
             "INSERT INTO chat_threads(id,document_id,title) VALUES(1,1,'chat')",
             [],

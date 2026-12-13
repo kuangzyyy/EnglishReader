@@ -217,7 +217,7 @@ test("Windows 伴读引用、流式问答、历史和零隐式请求", async () 
     ).toBeUndefined();
     await expect(rendered.locator("script, img")).toHaveCount(0);
     await expect(rendered).not.toContainText(secret);
-    await expect(rendered.getByText(/输入 23 · 输出 11/)).toBeVisible();
+    await expect(rendered.getByText(/Token|用量未知|参考费用/)).toHaveCount(0);
     const splitter = page.getByRole("separator", {
       name: "调整右侧阅读区宽度",
     });

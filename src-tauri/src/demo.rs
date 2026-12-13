@@ -9,11 +9,7 @@ use tempfile::NamedTempFile;
 use crate::{
     error::{AppError, CommandError},
     storage::{Storage, analysis::VERSION},
-    translation::{
-        client::PROMPT_VERSION,
-        config::Profile,
-        plan::{self, Estimate},
-    },
+    translation::{client::PROMPT_VERSION, config::Profile, plan},
 };
 
 const PDF: &str = "The Arrow and the Song.pdf";
@@ -112,8 +108,8 @@ fn seed_translation(
     )?;
     tx.execute(
         "INSERT INTO translation_jobs(document_id,document_hash,parser_version,prompt_version,profile_id,state,scope,estimate,finished_at)
-         VALUES(?1,?2,?3,?4,?5,'complete',?6,?7,unixepoch())",
-        params![id,HASH,VERSION,PROMPT_VERSION,PROFILE,json(serde_json::to_string(&plan.scope))?,json(serde_json::to_string(&Estimate::default()))?],
+         VALUES(?1,?2,?3,?4,?5,'complete',?6,'{}',unixepoch())",
+        params![id,HASH,VERSION,PROMPT_VERSION,PROFILE,json(serde_json::to_string(&plan.scope))?],
     )?;
     let job = tx.last_insert_rowid();
     for target in &plan.targets {

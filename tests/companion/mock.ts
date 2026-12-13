@@ -40,6 +40,10 @@ export async function mockChat(secret: string) {
       reply
         .writeHead(status, { "Content-Type": "application/json" })
         .end(JSON.stringify(data));
+    if (user.question === "请测试全文过长") {
+      json(400, { error: { code: "context_length_exceeded" } });
+      return;
+    }
     if (user.question === "请测试重试" && prior === 1) {
       json(429, { error: { code: "rate_limit_exceeded" } });
       return;

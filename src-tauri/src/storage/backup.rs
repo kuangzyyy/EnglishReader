@@ -239,7 +239,8 @@ fn restore(
     let mut metadata = vec![0; length];
     source.read_exact(&mut metadata).map_err(|_| INVALID)?;
     let manifest: Manifest = serde_json::from_slice(&metadata).map_err(|_| INVALID)?;
-    if manifest.schema as usize != database::MIGRATIONS.len() {
+    let schema_version = manifest.schema as usize;
+    if !(9..=database::MIGRATIONS.len()).contains(&schema_version) {
         return Err(AppError::Ai("backup_version"));
     }
     let expected = std::iter::once(&manifest.database)
@@ -266,11 +267,14 @@ fn restore(
         let temporary = tempfile::tempdir_in(&storage.paths.root)?;
         let database = temporary.path().join("database");
         copy_checked(&mut source, &mut File::create(&database)?, &manifest.database)?;
-        let incoming = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut incoming = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         incoming.pragma_update(None, "trusted_schema", false)?;
+        incoming.pragma_update(None, "foreign_keys", true)?;
         let mut reference = Connection::open_in_memory()?;
-        database::migrate(&mut reference, database::MIGRATIONS)?;
+        database::migrate(&mut reference, &database::MIGRATIONS[..schema_version])?;
         if database::version(&incoming)? != manifest.schema || schema(&reference)? != schema(&incoming)? { return Err(INVALID); }
+        integrity(&incoming)?;
+        database::migrate(&mut incoming, database::MIGRATIONS)?;
         integrity(&incoming)?;
         let rows = parts(&incoming)?;
         if !rows.iter().map(|p| (&p.sha256,p.bytes)).eq(manifest.documents.iter().map(|p| (&p.sha256,p.bytes))) { return Err(INVALID); }
@@ -312,6 +316,60 @@ mod tests {
     use super::*;
     use crate::storage::AppPaths;
     use rusqlite::params;
+
+    #[test]
+    fn restores_a_release_backup_and_migrates_its_settings_before_installing() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("release.sqlite3");
+        let mut old = Connection::open(&source).unwrap();
+        database::migrate(&mut old, &database::MIGRATIONS[..9]).unwrap();
+        old.execute_batch(r#"
+            INSERT INTO ai_profiles(id,saved) VALUES('legacy','{"model":"existing","contextTokens":4096}');
+            INSERT INTO app_metadata VALUES('ai_profile','legacy');
+            INSERT INTO word_favorites(query_key,display) VALUES('keep','keep');
+        "#).unwrap();
+        drop(old);
+        let bytes = fs::read(source).unwrap();
+        let mut hash = Sha256::new();
+        hash.update(&bytes);
+        let manifest = Manifest {
+            schema: 9,
+            database: Part {
+                sha256: digest(hash),
+                bytes: bytes.len() as u64,
+            },
+            documents: Vec::new(),
+        };
+        let manifest = serde_json::to_vec(&manifest).unwrap();
+        let archive = root.path().join("release.erbackup");
+        let mut output = File::create(&archive).unwrap();
+        output.write_all(MAGIC).unwrap();
+        output
+            .write_all(&(manifest.len() as u32).to_le_bytes())
+            .unwrap();
+        output.write_all(&manifest).unwrap();
+        output.write_all(&bytes).unwrap();
+        drop(output);
+
+        let storage = Storage::new(AppPaths::new(root.path().join("data")));
+        restore(&storage, &archive, |_, _| {}).unwrap();
+        storage
+            .with_connection(|db| {
+                assert_eq!(database::version(db)?, database::MIGRATIONS.len() as u32);
+                assert_eq!(
+                    db.query_row("SELECT saved FROM ai_profiles WHERE id='legacy'", [], |r| r
+                        .get::<_, String>(0))?,
+                    r#"{"model":"existing"}"#
+                );
+                assert_eq!(
+                    db.query_row("SELECT display FROM word_favorites", [], |r| r
+                        .get::<_, String>(0))?,
+                    "keep"
+                );
+                integrity(db)
+            })
+            .unwrap();
+    }
 
     #[test]
     fn restore_checks_payload_then_recovers_book_and_settings() {

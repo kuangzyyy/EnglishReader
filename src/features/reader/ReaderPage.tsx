@@ -31,7 +31,8 @@ import { useCompanion } from "../companion/useCompanion";
 import type { Citation } from "../companion/api";
 import type { FindState, OutlineNode, Viewer } from "./viewer";
 import { BilingualPane } from "./BilingualPane";
-import { ReadingDivider, SentenceHighlight } from "./ReadingOverlays";
+import { ReadingDivider } from "./ReadingOverlays";
+import { TextUnderlines } from "./TextUnderlines";
 import { SentencePanel } from "./SentencePanel";
 import { useReadingTranslation } from "./useReadingTranslation";
 import { readerTranslation } from "./reading-translation";
@@ -668,13 +669,14 @@ function DocumentSession({
           >
             <div ref={element} className="pdfViewer" />
           </div>
-          {reading.regions.length > 0 && (
-            <SentenceHighlight
-              viewer={viewer}
+          {reading.underlines?.length ? (
+            <TextUnderlines
+              mark="sentence"
+              regions={reading.underlines}
               scroll={container}
-              regions={reading.regions}
+              viewer={viewer}
             />
-          )}
+          ) : null}
           {debug && ready && (
             <DebugPanel
               id={id}

@@ -31,7 +31,7 @@ pub enum Request {
         profile: config::Profile,
         key: Option<String>,
     },
-    Estimate {
+    Prepare {
         document: i64,
     },
     Start {
@@ -67,8 +67,7 @@ fn dispatch(app: &AppHandle, request: Request) -> Result<Value, AppError> {
             if profile.json_mode {
                 "Return one JSON object with a string value named result, following the user's simple response instruction."
             } else { "Follow the user's simple response instruction." },
-            "Reply with the exact phrase: 连接正常",
-            128,
+            "Reply with the exact phrase only: 连接正常",
             false,
         )
         .map_err(|error| AppError::Ai(error.code))?;
@@ -96,7 +95,7 @@ fn dispatch(app: &AppHandle, request: Request) -> Result<Value, AppError> {
             config::save(db, profile, key, delete)?;
             Ok(Value::Null)
         }
-        Request::Estimate { document } => store::estimate(db, document),
+        Request::Prepare { document } => store::prepare(db, document),
         Request::Start { request } => Ok(json!(store::start(db, request)?)),
         Request::Statuses => store::statuses(db),
         Request::Control { job, operation } => {
@@ -136,7 +135,6 @@ pub fn launch(app: AppHandle) {
                             None,
                             &batch.system,
                             &batch.content,
-                            batch.output_limit,
                             batch.plain,
                         );
                         let elapsed = began.elapsed().as_millis() as u64;

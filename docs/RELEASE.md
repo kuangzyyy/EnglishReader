@@ -1,19 +1,24 @@
 # Windows 发布准备
 
-候选版本为 0.9.1，构建目标为 Windows x64。安装版采用 NSIS 按当前用户安装，缺少 WebView2 Runtime 时下载 Microsoft 引导程序。免安装 ZIP 包含相同的应用与离线资源，使用当前 Windows 用户数据目录。 [Tauri Windows 安装文档](https://v2.tauri.app/distribute/windows-installer/)
+1.0.0 已完成 Windows x64 构建和本地验收。真实远程 HTTPS API 和干净 Windows 专项尚未完成，按已确认的发布条件列为待验证兼容性项目。实际发现的安全、隐私、版权或严重功能错误仍阻塞发布。
 
-`pnpm desktop:build` 构建候选版，`scripts/package-windows.ps1` 校验演示原件、按资源清单生成免安装 ZIP 并写出安装版和免安装版的 SHA-256。输出位于 `release/0.9.1/`。脚本不包含上传或创建 Release 的动作。Windows 工作流在标签构建中检查标签与版本，并上传 CI 构建产物。 [Release Notes 草稿](RELEASE_NOTES_0.9.1.md)
+`pnpm desktop:build` 构建 NSIS 安装包，`scripts/package-windows.ps1` 校验演示原件并生成 ZIP 和 SHA-256 文件。产物在 `release/1.0.0/`。GitHub Windows 工作流检查标签和版本一致性并上传构建产物。 [1.0.0 Release Notes](RELEASE_NOTES_1.0.0.md)
 
-## 随包内容审查
+## 随包内容与许可
 
-- 应用含 PDF.js、Worker、字体及解码器资源，以及 Markdown、KaTeX/代码高亮和 PDF 导出组件。词典、IPA、eSpeak NG 英美数据、语音对应源码和许可证在 `offline/`。清单、署名和对应条款见 [第三方许可](../THIRD_PARTY_NOTICES.md)。
-- 演示原件精确哈希为 `a3d2b0d197173a70b8cba5962f5edc231f43ea3765f08e96ae2ab7b0d09cc67b`。安装版和免安装版内位置均为 `offline/demo/The Arrow and the Song.pdf`；译文是同目录的 `translation.json`。
-- 原诗为公有领域，原件包含允许文档嵌入的 Liberation Serif 三种字体子集，以及未嵌入的标准 Helvetica。原件同时包含名为 `Content Credentials` 的 24,298 字节嵌入附件。**附件所附素材、来源和公开再分发授权尚待确认。** 本地验收包保留原件。
-- eSpeak NG 是独立进程，提供与实际二进制对应的上游源码归档、GPL 及附加上游许可、构建脚本和编译开关。词典及音标继续使用既有数据和相同条款。
-- 随包发布清单含只读词典数据库，用户 SQLite、用户 PDF、历史对话、测试夹具和 Windows 凭据需留在发行范围外。
+- 安装包按当前 Windows 用户安装。缺少 WebView2 Runtime 时会下载 Microsoft 引导程序。免安装 ZIP 缺少 Runtime 时需自行安装 Evergreen WebView2。安装版和 ZIP 共用当前用户的数据目录，应用标识为 `io.github.englishreader.desktop`。安装程序未签名，Windows 可能显示 SmartScreen 提示。 [Microsoft WebView2 部署说明](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
+- 包内原件位于 `offline/demo/The Arrow and the Song.pdf`，预置译文是同目录的 `translation.json`。原件与用户提供的文件均为 `a3d2b0d197173a70b8cba5962f5edc231f43ea3765f08e96ae2ab7b0d09cc67b`。一页正文、文本层及字体未改动。Henry Wadsworth Longfellow 的诗歌为公有领域作品。
+- 本地解析确认原件的 24,298 字节 Content Credentials 附件仅含 C2PA 来源凭证，其中记录 ChatGPT、创建动作和时间、文件标识及哈希、工具图标、签名和机构证书。未发现账户、邮箱、提示词、私人文件或本机路径。根据 OpenAI 对导出 PDF 的说明，保留随原件附带的来源凭证。应用和发布页面无需提取工具图标或用于产品标识。 [OpenAI 来源标记说明](https://help.openai.com/en/articles/8912793-provenance-signals-in-content-processed-by-openai-tools) · [C2PA 规范](https://spec.c2pa.org/specifications/specifications/2.4/specs/ContentCredentials.html)
+- 原件内嵌 Liberation Serif 2.1.5 的三个 SIL OFL 1.1 字体子集，另使用未嵌入的标准 Helvetica。PDF.js 另分发 Liberation Sans 1.07.4，按带字体例外的 GPL-2.0 处理。1.0.0 补齐前者许可证和后者的对应 SFD 源码、构建脚本及许可。 [第三方许可与源码](../THIRD_PARTY_NOTICES.md)
+- 离线词典、音标与 eSpeak NG 二进制和英美规则沿用 0.9.1，语音程序以独立进程运行，GPL 许可及对应源码随包提供。随包亦提供 PDF.js、Markdown、KaTeX、导出组件及对应第三方许可。
+- 已扫描可达 Git 历史中的文件、常见凭据格式和构建缓存。发布 ZIP 采用文件清单并通过完整性校验，只有只读词典 SQLite 和指定演示 PDF。用户书架、私人 PDF、历史对话和 Windows 凭据均在发行目录之外。
 
-## 正式发布条件
+## 公开发布验收
 
-真实远程 HTTPS API 应由用户在设置中输入自有凭据并同意费用后验证。干净 Windows 环境应单独验证安装、卸载、重启、数据持久化和免安装启动。已执行的验证、未验证项、包体积及哈希以 [阶段 9 验收记录](PROGRESS.md) 为准。
+| 项目               | 当前状态                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| 真实远程 HTTPS API | 待验收。已有 Windows 回归使用本机模拟服务，暂无可复核的真实远程 API 专项结果。                      |
+| 干净 Windows       | 待验收。开发机的 ZIP 核心功能和安装程序首屏已核对，完整安装、首次 WebView2 部署及卸载仍需独立环境。 |
+| GitHub             | GitHub Actions 在推送后运行，执行结果以版本标签对应的检查为准。                                     |
 
-候选安装程序没有代码签名，Windows 可能显示 SmartScreen 提示。公开发布须核查预置 PDF 附件授权，先取得用户批准。
+[实际命令、测试结果和产物哈希](PROGRESS.md)

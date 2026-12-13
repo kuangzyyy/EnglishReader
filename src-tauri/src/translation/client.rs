@@ -31,9 +31,6 @@ impl Failure {
 pub struct Completion {
     pub content: Option<String>,
     pub truncated: bool,
-    pub input: Option<u64>,
-    pub output: Option<u64>,
-    pub reasoning: Option<u64>,
     pub request_id: Option<String>,
 }
 
@@ -66,7 +63,6 @@ pub fn complete(
     override_key: Option<&str>,
     system: &str,
     data: &str,
-    max_output: u32,
     plain: bool,
 ) -> Result<Completion, Failure> {
     let (url, key) = authorize(profile, override_key)?;
@@ -80,9 +76,7 @@ pub fn complete(
     };
     let mut request = json!({
         "model": profile.model, "stream": false,
-        "messages": [{"role":"system","content":system},{"role":"user","content":user}],
-        // Legacy-compatible services still use max_tokens. Operators can choose the field.
-        (output_field(&url)): max_output
+        "messages": [{"role":"system","content":system},{"role":"user","content":user}]
     });
     if profile.json_mode && !plain {
         request["response_format"] = json!({"type":"json_object"});
@@ -117,15 +111,6 @@ pub fn complete(
             .filter(|v| !key.as_ref().is_some_and(|secret| v.contains(secret)))
             .map(str::to_owned),
         truncated: choice["finish_reason"].as_str() == Some("length"),
-        input: value["usage"]["prompt_tokens"]
-            .as_u64()
-            .filter(|n| *n <= 100_000_000),
-        output: value["usage"]["completion_tokens"]
-            .as_u64()
-            .filter(|n| *n <= 100_000_000),
-        reasoning: value["usage"]["completion_tokens_details"]["reasoning_tokens"]
-            .as_u64()
-            .filter(|n| *n <= 100_000_000),
         request_id: reply
             .request_id
             .filter(|v| !key.as_ref().is_some_and(|secret| v.contains(secret))),
@@ -151,17 +136,11 @@ pub(crate) fn authorize(
     Ok((url, key))
 }
 
-pub(crate) fn output_field(url: &url::Url) -> &'static str {
-    if url.host_str() == Some("api.openai.com") {
-        "max_completion_tokens"
-    } else {
-        "max_tokens"
-    }
-}
-
 pub(crate) fn response_error(status: u32, value: &Value) -> &'static str {
     let code = value["error"]["code"].as_str().unwrap_or("");
     let kind = value["error"]["type"].as_str().unwrap_or("");
+    let context_error =
+        |value| matches!(value, "context_length_exceeded" | "context_window_exceeded");
     match (status, code, kind) {
         (_, "insufficient_quota" | "billing_hard_limit_reached", _)
         | (402, _, _)
@@ -171,7 +150,17 @@ pub(crate) fn response_error(status: u32, value: &Value) -> &'static str {
         (429, _, _) | (_, "rate_limit_exceeded", _) => "ai_rate",
         (408, _, _) => "ai_timeout",
         (500..=599, _, _) => "ai_server",
-        (_, "context_length_exceeded" | "context_window_exceeded", _) => "ai_context",
+        (413, _, _) => "ai_context",
+        (400 | 422, code, kind) if context_error(code) || context_error(kind) => "ai_context",
+        (400 | 422, _, _)
+            if value["error"]["message"].as_str().is_some_and(|message| {
+                let message = message.to_ascii_lowercase();
+                message.contains("maximum context length")
+                    || message.contains("context window exceeded")
+            }) =>
+        {
+            "ai_context"
+        }
         (300..=399, _, _) => "ai_redirect",
         _ => "ai_provider",
     }

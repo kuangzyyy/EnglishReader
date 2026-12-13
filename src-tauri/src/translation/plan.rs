@@ -1,7 +1,4 @@
-use super::{
-    config::{Profile, hash},
-    literal,
-};
+use super::{config::hash, literal};
 use crate::{error::AppError, storage::analysis::VERSION};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -9,6 +6,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
 pub const MAX_TARGETS: usize = 96;
+pub const MAX_REQUEST_TEXT_BYTES: usize = 10_000;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Material {
@@ -41,16 +39,7 @@ pub struct Scope {
     pub preserved_data: usize,
     pub unreadable: usize,
 }
-#[derive(Clone, Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Estimate {
-    pub input: u64,
-    pub output: u64,
-    pub batches: u64,
-    pub cost: Option<f64>,
-}
 pub struct Plan {
-    pub title: String,
     pub fingerprint: String,
     pub scope: Scope,
     pub targets: Vec<Target>,
@@ -135,19 +124,18 @@ pub fn sentence_text(db: &Connection, doc: i64, id: &str) -> Result<Option<Strin
 }
 
 pub fn load(db: &Connection, doc: i64) -> Result<Plan, AppError> {
-    let (title, fingerprint, pages, characters, indexed, error) = db
+    let (fingerprint, pages, characters, indexed, error) = db
         .query_row(
-            "SELECT d.title,d.sha256,d.page_count,a.characters,a.indexed,a.error FROM documents d \
+            "SELECT d.sha256,d.page_count,a.characters,a.indexed,a.error FROM documents d \
          LEFT JOIN analysis_jobs a ON a.document_id=d.id AND a.parser_version=?2 WHERE d.id=?1",
             params![doc, VERSION],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, u32>(2)?,
+                    r.get::<_, u32>(1)?,
+                    r.get::<_, Option<u32>>(2)?,
                     r.get::<_, Option<u32>>(3)?,
-                    r.get::<_, Option<u32>>(4)?,
-                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(4)?,
                 ))
             },
         )
@@ -271,20 +259,10 @@ pub fn load(db: &Connection, doc: i64) -> Result<Plan, AppError> {
         return Err(AppError::Ai("ai_scan"));
     }
     Ok(Plan {
-        title,
         fingerprint,
         scope,
         targets,
     })
-}
-pub fn input_tokens(text: &str) -> u64 {
-    let (ascii, other) = text.chars().fold((0_u64, 0_u64), |(a, u), c| {
-        if c.is_ascii() { (a + 1, u) } else { (a, u + 1) }
-    });
-    ascii.div_ceil(3) + other * 2 + 32
-}
-pub fn output_tokens(material: &Material) -> u64 {
-    material.text.chars().count() as u64 / 2 + 16
 }
 pub fn payload(tag: &str, title: &str, rows: &[&Material]) -> String {
     let mut groups = Vec::new();
@@ -321,45 +299,6 @@ pub fn payload(tag: &str, title: &str, rows: &[&Material]) -> String {
         from = until;
     }
     json!({"batch":tag,"title":head(title, 120),"paragraphs":groups}).to_string()
-}
-pub fn estimate(profile: &Profile, plan: &Plan) -> Estimate {
-    let mut output = Estimate::default();
-    let mut rows = Vec::new();
-    let mut expected = 0;
-    let overhead = input_tokens(super::client::PROMPT);
-    let flush = |output: &mut Estimate, rows: &[&Material], expected: u64| {
-        if rows.is_empty() {
-            return;
-        }
-        output.input += overhead + input_tokens(&payload("b1000000", &plan.title, rows));
-        output.output += expected + 32;
-        output.batches += 1;
-    };
-    for item in &plan.targets {
-        if item.preserved.is_some() {
-            continue;
-        }
-        for part in &item.parts {
-            let cost = output_tokens(part);
-            rows.push(part);
-            let total = overhead + input_tokens(&payload("b1000000", &plan.title, &rows));
-            if rows.len() > 1
-                && (rows.len() > MAX_TARGETS
-                    || expected + cost + 32 > u64::from(profile.output_tokens)
-                    || total + expected + cost + 32 > u64::from(profile.context_tokens))
-            {
-                rows.pop();
-                flush(&mut output, &rows, expected);
-                rows.clear();
-                expected = 0;
-                rows.push(part);
-            }
-            expected += cost;
-        }
-    }
-    flush(&mut output, &rows, expected);
-    output.cost = profile.cost(output.input, output.output);
-    output
 }
 pub fn split(material: &Material) -> Option<(Material, Material)> {
     if material.text.chars().count() < 24 {

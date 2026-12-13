@@ -28,10 +28,10 @@ make('Translation Queue Fixture', [
     f'The monitoring station measured erosion during trial {number + 1}.'
     for number in range(140)
 ])
-for name in ('Checkpoint', 'Budget cancellation', 'In-flight cancellation'):
+for name in ('Checkpoint', 'Waiting cancellation', 'In-flight cancellation'):
     make(f'Translation {name} Fixture', [
         f'The instrument logged a new temperature reading in trial {number + 1}.'
-        for number in range(86 if name == 'Checkpoint' else 4)
+        for number in range(230 if name == 'Checkpoint' else 4)
     ])
 make('Translation Local Model Fixture', [
     'The company launched a project.',

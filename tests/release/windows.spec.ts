@@ -290,7 +290,9 @@ test("real desktop tour, cached poem, reference modes, theme and backup", async 
       "shot an arrow",
     );
     await combo(page).selectOption("full");
-    await expect(panel(page).getByText(/每次发送会重新附上全文/)).toBeVisible();
+    await expect(
+      panel(page).getByText(/每次发送会附上当前 PDF 的全文/),
+    ).toBeVisible();
     await shot(page, "reference-full");
     expect(mock.requests).toHaveLength(2);
     const whole = await ask("请读取全文", 3);
@@ -314,20 +316,23 @@ test("real desktop tour, cached poem, reference modes, theme and backup", async 
         ({ content }) => !content.includes("I shot an arrow"),
       ),
     ).toBe(true);
-    await ai(page, "save", {
-      profile: {
-        ...profile(baseline.profile, mock.baseUrl, "release-local"),
-        contextTokens: 2048,
-        outputTokens: 256,
-      },
-      key: null,
-      delete: false,
-    });
     await combo(page).selectOption("full");
-    await panel(page).getByLabel("输入问题").fill("请分析原文。".repeat(700));
-    await expect(panel(page).getByText(/全文超出容量/)).toBeVisible();
-    await expect(button(page, "发送")).toBeDisabled();
-    expect(mock.requests).toHaveLength(5);
+    await panel(page).getByLabel("输入问题").fill("请测试全文过长");
+    await button(page, "发送").click();
+    await expect(
+      panel(page).getByText(/当前模型处理不了这么长的内容/),
+    ).toBeVisible();
+    expect(mock.requests).toHaveLength(6);
+    const rejected = mock.requests.at(-1)!;
+    const rejectedEnvelope = JSON.parse(
+      rejected.messages.at(-1)!.content,
+    ) as Envelope;
+    expect(rejectedEnvelope.citations[0]?.text).toBe(full);
+    expect(rejected).not.toHaveProperty("stream_options");
+    expect(rejected).not.toHaveProperty("max_tokens");
+    await expect(panel(page).getByText(/Token|预估用量|用量未知/)).toHaveCount(
+      0,
+    );
     await page.getByRole("link", { name: "返回书架" }).click();
     await settings(page).click();
     const backup = await chooseSave(
@@ -366,7 +371,7 @@ test("real desktop tour, cached poem, reference modes, theme and backup", async 
     expect(await dbQuery(app.db, "PRAGMA integrity_check")).toEqual([["ok"]]);
     expect(await dbQuery(app.db, "PRAGMA foreign_key_check")).toEqual([]);
     expect((await job(page, id))?.readable).toBe(true);
-    expect(mock.requests).toHaveLength(5);
+    expect(mock.requests).toHaveLength(6);
     await settings(page).click();
     await button(page, "重新查看新手引导").click();
     await step(page, 1);

@@ -7,7 +7,7 @@ import type {
 } from "../../shared/library-api";
 import { analysisApi } from "../analysis/api";
 import { resolveIndexedText } from "../analysis/lookup";
-import type { Box, Region } from "../analysis/types";
+import type { Box } from "../analysis/types";
 import type { Viewer } from "./viewer";
 import { readerTranslation } from "./reading-translation";
 import type { Description } from "./reading-translation";
@@ -24,8 +24,6 @@ function firstRegion(item: Description): ReadingPosition {
   const region = item.regions.find((region) => region.page === item.pageFrom);
   return pdfAnchor(item.pageFrom, region?.box);
 }
-
-const noHighlights: Region[] = [];
 
 export function useReadingTranslation({
   id,
@@ -61,7 +59,7 @@ export function useReadingTranslation({
     revision: 0,
   }));
   const [selection, setSelection] = useState<SentenceSelection>();
-  const [highlight, setHighlight] = useState<Description>();
+  const [activeTarget, setActiveTarget] = useState<Description>();
   const [selected, setSelected] = useState<string>();
   const bilingual = formal && preferences.mode === "bilingual";
   const showPanel = formal && !bilingual && preferences.sentencePanel;
@@ -149,7 +147,7 @@ export function useReadingTranslation({
       const current = () => serial === navigation.current;
       const started = performance.now();
       if (original) {
-        setHighlight(original);
+        setActiveTarget(original);
         setSelection({ item: original });
       }
       setSelected(key);
@@ -168,7 +166,7 @@ export function useReadingTranslation({
             ...(detail.previous && { previous: detail.previous }),
             ...(detail.next && { next: detail.next }),
           });
-          setHighlight(item);
+          setActiveTarget(item);
           performance.clearMeasures("reader-sentence-local");
           performance.measure("reader-sentence-local", {
             start: started,
@@ -198,6 +196,12 @@ export function useReadingTranslation({
     function hit(event: Event) {
       const { sentence } = (event as CustomEvent<{ sentence: Description }>)
         .detail;
+      const nativeSelection = window.getSelection();
+      if (
+        nativeSelection?.anchorNode &&
+        root?.contains(nativeSelection.anchorNode)
+      )
+        nativeSelection.removeAllRanges();
       if (bilingual) {
         takePdf();
         trackingPdf.current = false;
@@ -248,7 +252,7 @@ export function useReadingTranslation({
         (packet) => {
           const match = resolveIndexedText(packet, target.id);
           if (!current() || !match) return;
-          setHighlight(match.item);
+          setActiveTarget(match.item);
           void viewer.current
             ?.locate(pdfAnchor(target.page, target.box), current)
             .catch(() => {
@@ -285,14 +289,14 @@ export function useReadingTranslation({
 
   const close = useCallback(() => {
     navigation.current++;
-    setHighlight(undefined);
+    setActiveTarget(undefined);
     setSelected(undefined);
     update({ sentencePanel: false });
   }, [update]);
 
   const miss = useCallback(() => {
     navigation.current++;
-    setHighlight(undefined);
+    setActiveTarget(undefined);
     setSelected(undefined);
     setSelection((previous) =>
       previous?.detail || previous?.error ? previous : undefined,
@@ -306,7 +310,7 @@ export function useReadingTranslation({
     if (current && value === "bilingual")
       reveal(
         current,
-        highlight?.pageFrom === current.page ? highlight.id : undefined,
+        activeTarget?.pageFrom === current.page ? activeTarget.id : undefined,
       );
     trackingPdf.current = false;
     update({ mode: value });
@@ -327,7 +331,7 @@ export function useReadingTranslation({
     focus,
     selection,
     selected,
-    regions: highlight?.regions ?? noHighlights,
+    underlines: activeTarget?.regions,
     close,
     miss,
     word,

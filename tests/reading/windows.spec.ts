@@ -147,10 +147,7 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
       parallel: 3,
       timeoutSeconds: 10,
       retries: 2,
-      contextTokens: 16_384,
-      outputTokens: 4096,
-      inputPrice: null,
-      outputPrice: null,
+
       jsonMode: false,
       jsonSchema: false,
       disableThinking: false,
@@ -360,6 +357,7 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
 
+    const underlines = page.locator('[data-mark="sentence"] path');
     const rotations: { zoom: number; rotation: number }[] = [];
     for (const zoom of [75, 100, 150, 200]) {
       const field = page.getByLabel("缩放百分比");
@@ -368,11 +366,25 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
       await expect(field).toHaveValue(String(zoom));
       for (const rotation of [0, 90, 180, 270]) {
         await show(reed.id, "Dr. Reed measured", "measured");
-        const marks = source(page).locator("[data-highlight-page]");
-        if ((await marks.count()) === 0)
-          await expect(
-            page.locator("[data-highlight-page='1']:not([hidden])").first(),
-          ).toBeAttached();
+        const path = underlines.first();
+        await expect(path).toHaveAttribute("d", /c .+ s /);
+        await expect(path).toHaveCSS("fill", "none");
+        await expect
+          .poll(() =>
+            path.evaluate((node) => {
+              const matrix = (node as SVGPathElement).getCTM();
+              if (!matrix) return -1;
+              return (
+                (Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI) +
+                  360) %
+                360
+              );
+            }),
+          )
+          .toBe(rotation);
+        expect(
+          await page.evaluate(() => window.getSelection()?.isCollapsed),
+        ).toBe(true);
         rotations.push({ zoom, rotation });
         await stroke(page, "关闭句子翻译").click();
         await stroke(page, "顺时针旋转").click();
@@ -381,9 +393,10 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
     metrics.rotations = rotations;
     await page.getByLabel("页面适应方式").selectOption("page-fit");
     await show(wrapped.id, "mation retrieval", "retrieval");
-    expect(
-      await page.locator("[data-highlight-page='1']:not([hidden])").count(),
-    ).toBeGreaterThan(1);
+    await expect(panel(page).locator("[data-original-sentence]")).toContainText(
+      "retrieval",
+    );
+    expect(await underlines.count()).toBeGreaterThan(1);
     const firstClick = await point(page, "Dr. Reed measured", "Reed");
     const newestClick = await point(page, "Mr. Cruz asked", "Cruz");
     await page.mouse.dblclick(firstClick.x, firstClick.y);
@@ -410,13 +423,16 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
     await show(rightColumn.id, "Right gamma discusses", "gamma", 2);
     await show(leftColumn.id, "Left gamma summarizes", "gamma", 2);
     await show(crossed.id, "This cross-page sentence", "sentence", 2);
-    await expect(
-      page.locator("[data-highlight-page='2']").first(),
-    ).toBeAttached();
-    await expect(
-      page.locator("[data-highlight-page='3']").first(),
-    ).toBeAttached();
+    await expect(panel(page).locator("[data-original-sentence]")).toContainText(
+      "next page using a stable location",
+    );
     await expect(panel(page).getByText(/第 2–3 页/)).toBeVisible();
+    await expect(
+      page.locator('[data-mark="sentence"] [data-mark-page="2"]').first(),
+    ).toBeAttached();
+    await expect(
+      page.locator('[data-mark="sentence"] [data-mark-page="3"]').first(),
+    ).toBeAttached();
     await page.screenshot({
       path: join(output, `windows-${dpi}-cross-page.png`),
     });
@@ -458,7 +474,10 @@ test("发布版双击查句、双向定位、离线恢复和大型翻译版面",
       .toBe(1);
     await expect(pageNumber(page)).toHaveValue("2");
     await expect(
-      page.locator("[data-highlight-page='2']:not([hidden])").first(),
+      source(page)
+        .locator('[data-page-number="2"] .textLayer span[role="presentation"]')
+        .filter({ hasText: "This cross-page sentence" })
+        .first(),
     ).toBeInViewport();
     metrics.chineseToEnglishMs = performance.now() - fromChinese;
     await page.screenshot({

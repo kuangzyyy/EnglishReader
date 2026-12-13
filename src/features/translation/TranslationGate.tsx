@@ -3,12 +3,9 @@ import { useState } from "react";
 import { aiMessage, toAppError } from "../../shared/ipc";
 import { AnalysisStatus, useAnalysisStatus } from "../analysis/status";
 import { jobLabels, refreshJobs, translationApi } from "./api";
-import type { Estimate, Job, Operation, Scope } from "./api";
+import type { Job, Operation, Scope, TranslationPreview } from "./api";
 
 const number = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
-const show = (value: number | null) =>
-  value === null ? "未知" : number.format(value);
-
 function Exclusions({ scope }: { scope: Scope }) {
   return (
     <ul className="grid gap-1 text-sm text-muted">
@@ -68,10 +65,6 @@ const operations: Partial<Record<Job["state"], [Operation, string][]>> = {
     ["retry", "重试未完成批次"],
     ["cancel", "结束任务"],
   ],
-  budget: [
-    ["lift_budget", "解除预算并继续"],
-    ["cancel", "取消任务"],
-  ],
 };
 
 export function TranslationGate({
@@ -86,10 +79,8 @@ export function TranslationGate({
   error?: string;
 }) {
   const analysis = useAnalysisStatus(id);
-  const [quote, setQuote] = useState<Estimate>();
+  const [quote, setQuote] = useState<TranslationPreview>();
   const [consent, setConsent] = useState(false);
-  const [tokenLimit, setTokenLimit] = useState("");
-  const [costLimit, setCostLimit] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [needsSettings, setNeedsSettings] = useState(false);
@@ -115,11 +106,6 @@ export function TranslationGate({
     if (
       operation === "cancel" &&
       !window.confirm("停止此任务？已经发出的请求可能产生费用。")
-    )
-      return;
-    if (
-      operation === "lift_budget" &&
-      !window.confirm("确认解除预算限制并发送剩余请求？服务商可能继续收费。")
     )
       return;
     void update(async () => {
@@ -160,7 +146,7 @@ export function TranslationGate({
               <p className="text-sm text-muted">
                 已保存的有效译文可用于补译。可在{" "}
                 <a href="#settings">软件设置</a>{" "}
-                更换模型，再回来估算并确认剩余任务。
+                更换模型，再回来确认翻译剩余内容。
               </p>
             )}
           <AnalysisStatus id={id} />
@@ -196,32 +182,11 @@ export function TranslationGate({
                   {number.format(job.scope.sentences)}
                 </dd>
               </div>
-              <div>
-                <dt>批次与请求</dt>
-                <dd>
-                  当前批次 {job.currentBatch ?? "—"} · 在途 {job.active} ·
-                  已派发 {job.requests} · 异常 {job.failedRequests} · 重试{" "}
-                  {job.retries}
-                </dd>
-              </div>
-              <div>
-                <dt>服务商返回的 Token</dt>
-                <dd>
-                  输入 {show(job.inputTokens)} · 输出 {show(job.outputTokens)}
-                  {job.unknownUsage > 0 && ` · ${job.unknownUsage} 批用量未知`}
-                </dd>
-              </div>
-              {job.cost !== null && (
-                <div>
-                  <dt>按已返回用量计算的参考费用</dt>
-                  <dd>{show(job.cost)}</dd>
-                </div>
-              )}
             </dl>
             <Exclusions scope={job.scope} />
             {job.uncertain > 0 && (
               <p className="text-muted">
-                {job.uncertain} 批请求的结果未获确认，服务商可能已经计费。
+                部分请求结果未获确认，服务商可能已经计费。
               </p>
             )}
             {job.error && (
@@ -256,12 +221,12 @@ export function TranslationGate({
             type="button"
             onClick={() =>
               void update(async () => {
-                setQuote(await translationApi.estimate(id));
+                setQuote(await translationApi.prepare(id));
                 setConsent(false);
               })
             }
           >
-            {job ? "估算剩余翻译" : "估算全文翻译"}
+            {job ? "翻译剩余内容" : "翻译全文"}
           </button>
         )}
         {canStart && quote && (
@@ -275,15 +240,13 @@ export function TranslationGate({
                   quote.profileId,
                   consent,
                   Boolean(job),
-                  tokenLimit ? Number(tokenLimit) : null,
-                  costLimit ? Number(costLimit) : null,
                 );
                 setQuote(undefined);
                 await refreshJobs();
               });
             }}
           >
-            <h2>发送范围与预估用量</h2>
+            <h2>确认翻译</h2>
             <p className="text-muted break-all">
               目标服务 {quote.baseUrl} · 模型 {quote.model}
             </p>
@@ -291,45 +254,7 @@ export function TranslationGate({
               {quote.scope.pages} 页 · {number.format(quote.scope.characters)}{" "}
               字符 · {number.format(quote.scope.sentences)} 个句子
             </p>
-            <p>
-              估算输入 {show(quote.estimate.input)} Token · 估算输出{" "}
-              {show(quote.estimate.output)} Token · 约{" "}
-              {show(quote.estimate.batches)} 批
-            </p>
-            {quote.estimate.cost !== null && (
-              <p>按设置中的单价估算费用 {show(quote.estimate.cost)}</p>
-            )}
             <Exclusions scope={quote.scope} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1">
-                Token 预算（选填）
-                <input
-                  className="field"
-                  type="number"
-                  min="1"
-                  max="1000000000"
-                  value={tokenLimit}
-                  onChange={(event) => setTokenLimit(event.target.value)}
-                />
-              </label>
-              {quote.priceConfigured && (
-                <label className="grid gap-1">
-                  费用预算（选填）
-                  <input
-                    className="field"
-                    type="number"
-                    min="0.000001"
-                    max="1000000"
-                    step="any"
-                    value={costLimit}
-                    onChange={(event) => setCostLimit(event.target.value)}
-                  />
-                </label>
-              )}
-            </div>
-            <p className="text-sm text-muted">
-              预算在请求发送前按已知用量和在途估算检查。实际分词及计费规则因服务商而异，已发送请求和重试仍可能产生费用。
-            </p>
             <label className="flex items-start gap-2">
               <input
                 className="mt-1"

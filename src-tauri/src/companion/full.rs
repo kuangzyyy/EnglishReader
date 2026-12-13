@@ -1,14 +1,9 @@
 use rusqlite::{Connection, OptionalExtension, params};
-use serde_json::{Value, json};
 
-use crate::{
-    error::AppError,
-    storage::analysis::VERSION,
-    translation::{config::Profile, plan::input_tokens},
-};
+use crate::{error::AppError, storage::analysis::VERSION};
 
 use super::{
-    context::{self, Citation},
+    context::{Citation, MAX_REQUEST_BYTES},
     store,
 };
 
@@ -27,9 +22,7 @@ pub fn reference(db: &Connection, document: i64) -> Result<Citation, AppError> {
         params![document, VERSION],
         |r| r.get(0),
     )?;
-    // The largest supported context has two million tokens. Bound allocation
-    // before loading arbitrary documents; return an estimate without sending.
-    if bytes > 12_000_000 {
+    if bytes > MAX_REQUEST_BYTES as i64 {
         return Err(AppError::Ai("chat_full_large"));
     }
     let mut parts = db.prepare_cached(
@@ -56,34 +49,4 @@ pub fn reference(db: &Connection, document: i64) -> Result<Citation, AppError> {
         context: None,
         translation: None,
     })
-}
-
-pub fn estimate(
-    db: &Connection,
-    document: i64,
-    question: &str,
-    profile: &Profile,
-) -> Result<Value, AppError> {
-    if question.len() > 64_000 {
-        return Err(AppError::Ai("chat_input"));
-    }
-    let quote = match reference(db, document) {
-        Ok(quote) => quote,
-        Err(AppError::Ai("chat_full_large")) => {
-            let bytes: i64 = db.query_row(
-                "SELECT coalesce(sum(length(CAST(json_extract(data,'$.text') AS BLOB))+2),0)
-                 FROM analysis_paragraphs WHERE document_id=?1 AND parser_version=?2",
-                params![document, VERSION],
-                |r| r.get(0),
-            )?;
-            return Ok(
-                json!({"tokens":(bytes as u64).div_ceil(4),"capacity":profile.context_tokens.saturating_sub(profile.output_tokens),"fits":false}),
-            );
-        }
-        Err(error) => return Err(error),
-    };
-    let current = context::user_message(question, &[quote]);
-    let tokens = context::estimated_input(&[current]) + input_tokens(context::PROMPT);
-    let capacity = profile.context_tokens.saturating_sub(profile.output_tokens);
-    Ok(json!({"tokens":tokens,"capacity":capacity,"fits":tokens <= u64::from(capacity)}))
 }

@@ -36,7 +36,7 @@ test("the Windows WebView navigates and reads actual SQLite storage over IPC", a
     const details = storage.getByRole("definition");
     await expect(details).toHaveText([
       "已就绪",
-      "9",
+      "10",
       new RegExp(
         (
           process.env.ENGLISHREADER_EXPECT_TEST_APP_ID ??

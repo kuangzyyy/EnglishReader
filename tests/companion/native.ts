@@ -50,13 +50,10 @@ export function profile(
     parallel: 3,
     timeoutSeconds: 30,
     retries: 2,
-    contextTokens: 16384,
-    outputTokens: 2048,
+
     jsonMode: false,
     jsonSchema: false,
     disableThinking: false,
-    inputPrice: 1,
-    outputPrice: 2,
   };
 }
 

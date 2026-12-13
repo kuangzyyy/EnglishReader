@@ -113,8 +113,7 @@ test("本机 Ollama 对 PDF 语境、论文、公式、代码和自由问题的�
       profile: {
         ...profile(initial, proxy.base, model),
         timeoutSeconds: 90,
-        outputTokens: 1024,
-        contextTokens: 16384,
+
         disableThinking: true,
       },
       key: null,
@@ -150,11 +149,9 @@ test("本机 Ollama 对 PDF 语境、论文、公式、代码和自由问题的�
         .locator('[data-state="complete"][data-answer-id]')
         .last()
         .getAttribute("data-answer-id");
-      const [[answer, contextMs, inputTokens, outputTokens]] = await dbQuery<
-        [[string, number, number | null, number | null]]
-      >(
+      const [[answer, contextMs]] = await dbQuery<[[string, number]]>(
         app.db,
-        "SELECT content,context_ms,input_tokens,output_tokens FROM chat_answers WHERE id=?",
+        "SELECT content,context_ms FROM chat_answers WHERE id=?",
         [Number(answerId)],
       );
       expect(answer.trim()).not.toBe("");
@@ -164,8 +161,6 @@ test("本机 Ollama 对 PDF 语境、论文、公式、代码和自由问题的�
         roles: current.messages.map((message) => message.role),
         answer,
         contextMs,
-        inputTokens,
-        outputTokens,
         firstTokenMs,
         ms,
       });

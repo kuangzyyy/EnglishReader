@@ -40,10 +40,7 @@ test("密集英文与 ACL 双栏论文的真实桌面 Mock 性能", async () => 
         parallel: 3,
         timeoutSeconds: 5,
         retries: 2,
-        contextTokens: 8192,
-        outputTokens: 2048,
-        inputPrice: 1,
-        outputPrice: 2,
+
         jsonMode: false,
         jsonSchema: false,
         disableThinking: false,

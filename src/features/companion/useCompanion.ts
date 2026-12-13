@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toAppError } from "../../shared/ipc";
 import { companion, companionMessage } from "./api";
-import type {
-  Citation,
-  FullEstimate,
-  ReferenceMode,
-  SendAction,
-  Thread,
-  Turn,
-} from "./api";
+import type { Citation, ReferenceMode, SendAction, Thread, Turn } from "./api";
 
 export type DraftCitation = Citation & { key: number; pending?: boolean };
 export type LiveAnswer = { answer: number; text: string };
@@ -23,11 +16,6 @@ export function useCompanion(document: number, open: boolean) {
   const [draft, setDraft] = useState("");
   const [citations, setCitations] = useState<DraftCitation[]>([]);
   const [mode, setMode] = useState<ReferenceMode>("none");
-  const [full, setFull] = useState<{
-    question: string;
-    estimate?: FullEstimate;
-    error?: string;
-  }>();
   const [supplement, setSupplement] = useState(true);
   const [busy, setBusy] = useState(false);
   const [live, setLive] = useState<LiveAnswer>();
@@ -163,26 +151,6 @@ export function useCompanion(document: number, open: boolean) {
         });
   }
 
-  useEffect(() => {
-    if (!open || mode !== "full") return;
-    let current = true;
-    const timer = window.setTimeout(() => {
-      void companion.fullEstimate(document, draft).then(
-        (estimate) => {
-          if (current) setFull({ question: draft, estimate });
-        },
-        (failure: unknown) => {
-          if (current)
-            setFull({ question: draft, error: toAppError(failure).message });
-        },
-      );
-    }, 230);
-    return () => {
-      current = false;
-      clearTimeout(timer);
-    };
-  }, [document, draft, mode, open]);
-
   async function newThread() {
     try {
       const thread = await companion.create(document);
@@ -269,7 +237,6 @@ export function useCompanion(document: number, open: boolean) {
     citations,
     mode,
     setMode,
-    full: full?.question === draft ? full : undefined,
     supplement,
     setSupplement,
     busy,

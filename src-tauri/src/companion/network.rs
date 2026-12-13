@@ -5,12 +5,6 @@ use url::Url;
 
 use crate::translation::{client, config::Profile, http};
 
-#[derive(Clone, Copy, Default)]
-pub struct Usage {
-    pub input: Option<u64>,
-    pub output: Option<u64>,
-}
-
 #[derive(Default)]
 struct Sse {
     line: Vec<u8>,
@@ -55,7 +49,7 @@ struct Response {
     done: bool,
     finished: bool,
     incomplete: bool,
-    usage: Usage,
+    received_bytes: usize,
 }
 
 impl Response {
@@ -77,22 +71,16 @@ impl Response {
         if !value["error"].is_null() {
             return Err(client::response_error(200, value));
         }
-        if !value["usage"].is_null() {
-            self.usage = Usage {
-                input: value["usage"]["prompt_tokens"]
-                    .as_u64()
-                    .filter(|n| *n <= 100_000_000),
-                output: value["usage"]["completion_tokens"]
-                    .as_u64()
-                    .filter(|n| *n <= 100_000_000),
-            };
-        }
         let choice = &value["choices"][0];
         if let Some(reason) = choice["finish_reason"].as_str() {
             self.finished = true;
             self.incomplete = reason != "stop";
         }
         if let Some(text) = choice[if stream { "delta" } else { "message" }]["content"].as_str() {
+            self.received_bytes += text.len();
+            if self.received_bytes > 2_000_000 {
+                return Err("chat_length");
+            }
             emit(text);
             if !stream {
                 self.done = true;
@@ -142,7 +130,7 @@ fn stream_unsupported(status: u32, body: &Value) -> bool {
         return false;
     }
     let error = &body["error"];
-    matches!(error["param"].as_str(), Some("stream" | "stream_options"))
+    matches!(error["param"].as_str(), Some("stream"))
         || error["message"].as_str().is_some_and(|message| {
             let message = message.to_ascii_lowercase();
             message.contains("stream")
@@ -159,10 +147,9 @@ pub fn send(
     messages: Vec<Value>,
     cancelled: &AtomicBool,
     mut emit: impl FnMut(&str),
-) -> (Usage, Result<(), &'static str>) {
+) -> Result<(), &'static str> {
     let mut request = json!({
-        "model":profile.model,"messages":messages,"stream":true,
-        "stream_options":{"include_usage":true}, (client::output_field(url)):profile.output_tokens
+        "model":profile.model,"messages":messages,"stream":true
     });
     if profile.disable_thinking {
         request["reasoning_effort"] = json!("none");
@@ -170,7 +157,7 @@ pub fn send(
     let mut result = Response::default();
     let mut decoder = Sse::default();
     let mut first = true;
-    let status = loop {
+    loop {
         if cancelled.load(Ordering::Acquire) {
             break Err("chat_stopped");
         }
@@ -190,9 +177,6 @@ pub fn send(
             if first && stream_unsupported(reply.status, &value) {
                 first = false;
                 request["stream"] = json!(false);
-                if let Some(map) = request.as_object_mut() {
-                    map.remove("stream_options");
-                }
                 continue;
             }
             if !(200..300).contains(&reply.status) {
@@ -209,15 +193,14 @@ pub fn send(
         } else {
             Err("chat_response")
         };
-    };
-    (result.usage, status)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn decodes_split_chinese_and_crlf_events_with_usage() {
+    fn decodes_split_chinese_and_ignores_extra_events() {
         let input = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\r\n\r\ndata: {\"usage\":{\"prompt_tokens\":14,\"completion_tokens\":2}}\n\ndata: [DONE]\n\n";
         let mut stream = Sse::default();
         let mut result = Response::default();
@@ -231,11 +214,10 @@ mod tests {
         }
         assert_eq!(text, "你好");
         assert!(result.done);
-        assert_eq!(result.usage.input, Some(14));
     }
 
     #[test]
-    fn never_publishes_a_credential_split_across_tokens() {
+    fn never_publishes_a_credential_split_across_chunks() {
         let mut redactor = Redactor::new(Some("free-fixture"));
         assert_eq!(redactor.feed("结果 free-"), "结果 ");
         assert_eq!(redactor.feed("fixture 结束"), "[凭据已隐藏] 结束");

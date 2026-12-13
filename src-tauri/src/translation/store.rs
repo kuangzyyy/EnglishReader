@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{
-    client::{Completion, Failure, PROMPT, PROMPT_VERSION, REPAIR, SINGLE, SINGLE_REQUEST},
+    client::{Completion, Failure, PROMPT, PROMPT_VERSION, REPAIR, SINGLE},
     config::{self, Profile},
     fidelity, literal,
-    plan::{self, Estimate, Material, Scope},
+    plan::{self, Material, Scope},
 };
 
 pub fn now() -> i64 {
@@ -26,15 +26,10 @@ fn json_save<T: Serialize>(value: &T) -> Result<String, AppError> {
     serde_json::to_string(value).map_err(|_| AppError::Ai("ai_index"))
 }
 
-pub fn estimate(db: &Connection, doc: i64) -> Result<Value, AppError> {
-    let profile = config::active(db)?.ok_or(AppError::Ai("ai_config"))?;
-    let data = pending_plan(db, doc)?;
-    let numbers = plan::estimate(&profile, &data);
-    let version = config::hash(&json_save(&profile)?);
-    Ok(
-        json!({"scope":data.scope,"estimate":numbers,"baseUrl":profile.base_url,"model":profile.model,
-        "profileId":version,"priceConfigured":profile.cost(0,0).is_some()}),
-    )
+pub fn prepare(db: &Connection, doc: i64) -> Result<Value, AppError> {
+    let (id, profile) = config::active_record(db)?.ok_or(AppError::Ai("ai_config"))?;
+    let data = plan::load(db, doc)?;
+    Ok(json!({"scope":data.scope,"baseUrl":profile.base_url,"model":profile.model,"profileId":id}))
 }
 
 fn pending_plan(db: &Connection, document: i64) -> Result<plan::Plan, AppError> {
@@ -60,27 +55,15 @@ pub struct Start {
     pub profile_id: String,
     pub confirmed: bool,
     pub replace: bool,
-    pub token_limit: Option<u64>,
-    pub cost_limit: Option<f64>,
 }
 
 pub fn start(db: &mut Connection, request: Start) -> Result<i64, AppError> {
-    if !request.confirmed
-        || request
-            .token_limit
-            .is_some_and(|n| n == 0 || n > 1_000_000_000)
-        || request
-            .cost_limit
-            .is_some_and(|n| !n.is_finite() || !(0.000001..=1_000_000.0).contains(&n))
-    {
+    if !request.confirmed {
         return Err(AppError::Ai("ai_consent"));
     }
     let tx = db.transaction()?;
-    let profile = config::active(&tx)?.ok_or(AppError::Ai("ai_config"))?;
-    let profile_id = config::hash(&json_save(&profile)?);
-    if request.profile_id != profile_id
-        || request.cost_limit.is_some() && profile.cost(0, 0).is_none()
-    {
+    let (profile_id, profile) = config::active_record(&tx)?.ok_or(AppError::Ai("ai_config"))?;
+    if request.profile_id != profile_id {
         return Err(AppError::Ai("ai_consent"));
     }
     let secret = super::credentials::read(&profile.credential_target()?)?;
@@ -95,17 +78,15 @@ pub fn start(db: &mut Connection, request: Start) -> Result<i64, AppError> {
         && (!request.replace
             || matches!(
                 state.as_str(),
-                "queued" | "running" | "paused" | "retry" | "budget" | "complete"
+                "queued" | "running" | "paused" | "retry" | "complete"
             ))
     {
         return Ok(id);
     }
     let data = pending_plan(&tx, request.document)?;
-    let estimate = plan::estimate(&profile, &data);
-    tx.execute("INSERT INTO translation_jobs(document_id,document_hash,parser_version,prompt_version,profile_id,state,scope,estimate,token_limit,cost_limit) \
-        VALUES(?1,?2,?3,?4,?5,'queued',?6,?7,?8,?9)", params![
-        request.document,data.fingerprint,VERSION,PROMPT_VERSION,profile_id,json_save(&data.scope)?,
-        json_save(&estimate)?,request.token_limit.map(|v|v as i64),request.cost_limit])?;
+    tx.execute("INSERT INTO translation_jobs(document_id,document_hash,parser_version,prompt_version,profile_id,state,scope,estimate)
+        VALUES(?1,?2,?3,?4,?5,'queued',?6,'{}')", params![
+        request.document,data.fingerprint,VERSION,PROMPT_VERSION,profile_id,json_save(&data.scope)?])?;
     let job = tx.last_insert_rowid();
     {
         let mut source = tx.prepare("INSERT INTO translation_sources VALUES(?1,?2,?3,?4,?5,?6)")?;
@@ -227,7 +208,6 @@ pub struct Batch {
     pub profile: Profile,
     pub content: String,
     pub system: String,
-    pub output_limit: u32,
     pub plain: bool,
     units: Vec<Unit>,
 }
@@ -263,7 +243,7 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
         return Ok(None);
     }
     let selected = tx.query_row(
-        "SELECT j.id,d.title,p.saved,j.token_limit,j.cost_limit FROM translation_jobs j
+        "SELECT j.id,d.title,p.saved FROM translation_jobs j
         JOIN documents d ON d.id=j.document_id AND d.sha256=j.document_hash JOIN ai_profiles p ON p.id=j.profile_id
         WHERE j.parser_version=?1 AND j.prompt_version=?2 AND j.state IN ('queued','running','retry')
         AND EXISTS(SELECT 1 FROM translation_units u WHERE u.job_id=j.id AND u.state='pending' AND retry_at<=unixepoch())
@@ -272,16 +252,13 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
         AND (SELECT count(*) FROM translation_batches b WHERE b.job_id=j.id AND b.status='sent')<json_extract(p.saved,'$.parallel')
         ORDER BY coalesce((SELECT max(b.id) FROM translation_batches b WHERE b.job_id=j.id),0),j.id LIMIT 1",
         params![VERSION,PROMPT_VERSION], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,
-            r.get::<_,String>(2)?,r.get::<_,Option<i64>>(3)?.map(|v|v as u64),r.get::<_,Option<f64>>(4)?)),
+            r.get::<_,String>(2)?)),
     ).optional()?;
-    let Some((job, title, raw_profile, token_limit, cost_limit)) = selected else {
+    let Some((job, title, raw_profile)) = selected else {
         return Ok(None);
     };
     let profile: Profile = json_read(raw_profile)?;
     let mut units: Vec<Unit> = Vec::new();
-    let mut input = 0;
-    let mut output = 32;
-    let overhead = plan::input_tokens(PROMPT);
     let mut correction = false;
     let mut local = Vec::new();
     let id: i64 = tx.query_row(
@@ -323,7 +300,6 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
                 local.push((unit.id, unit.material.text));
                 continue;
             }
-            let cost = plan::output_tokens(&unit.material);
             let retry = units
                 .first()
                 .map_or(unit.attempt, |first| first.attempt.max(unit.attempt));
@@ -336,17 +312,7 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
                 break;
             }
             units.push(unit);
-            let packed = rows(&units);
-            let estimated = overhead
-                + plan::input_tokens(&plan::payload(&tag, &title, &packed))
-                + if retry > 0 {
-                    plan::input_tokens(REPAIR)
-                } else {
-                    0
-                };
-            if estimated + output + cost > u64::from(profile.context_tokens)
-                || output + cost > u64::from(profile.output_tokens)
-            {
+            if plan::payload(&tag, &title, &rows(&units)).len() > plan::MAX_REQUEST_TEXT_BYTES {
                 let unit = units.pop().ok_or(AppError::Internal)?;
                 if units.is_empty() && !split_unit(&tx, job, &unit)? {
                     tx.execute(
@@ -360,8 +326,6 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
                 }
                 break;
             }
-            input = estimated;
-            output += cost;
             correction = retry > 0;
         }
     }
@@ -387,16 +351,9 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
     } else {
         PROMPT.to_owned()
     };
-    let extra = if plain {
-        plan::input_tokens(SINGLE_REQUEST)
-    } else {
-        0
-    };
     let first = &units[0];
     let mut content = if plain {
-        let choice = plan::single_payload(&title, &first.material, None);
-        input = extra + plan::input_tokens(&system) + plan::input_tokens(&choice);
-        choice
+        plan::single_payload(&title, &first.material, None)
     } else {
         plan::payload(&tag, &title, &rows(&units))
     };
@@ -408,35 +365,12 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
             with_anchor["reference"] = json!([source, translated]);
             json_save(&with_anchor)?
         };
-        let budget = extra + plan::input_tokens(&system) + plan::input_tokens(&candidate);
-        if budget + output <= u64::from(profile.context_tokens) {
+        if candidate.len() <= plan::MAX_REQUEST_TEXT_BYTES {
             content = candidate;
-            input = budget;
         }
     }
-    let (spent_in, spent_out): (u64,u64) = tx.query_row(
-        "SELECT coalesce(sum(coalesce(inputs,est_input)),0),coalesce(sum(coalesce(outputs,est_output)),0)
-         FROM translation_batches WHERE job_id=?1", [job], |r| Ok((r.get::<_,i64>(0)? as u64,r.get::<_,i64>(1)? as u64)),
-    )?;
-    let output_limit =
-        u64::from(profile.output_tokens).min(u64::from(profile.context_tokens) - input);
-    if token_limit.is_some_and(|cap| spent_in + spent_out + input + output_limit > cap)
-        || cost_limit.is_some_and(|cap| {
-            profile
-                .cost(spent_in + input, spent_out + output_limit)
-                .is_none_or(|cost| cost > cap)
-        })
-    {
-        tx.execute(
-            "UPDATE translation_jobs SET state='budget',error='ai_budget' WHERE id=?1",
-            [job],
-        )?;
-        tx.commit()?;
-        return Ok(None);
-    }
     let id = tx.query_row("INSERT INTO translation_batches(job_id,status,est_input,est_output,count,sentences,retries)
-        VALUES(?1,'sent',?2,?3,?4,?5,?6) RETURNING id",params![job,input as i64,output_limit as i64,units.len() as i64,
-        units.len() as i64,
+        VALUES(?1,'sent',0,0,?2,?2,?3) RETURNING id",params![job,units.len() as i64,
         units.iter().any(|u|u.attempt>0)], |r| r.get::<_,i64>(0))?;
     for unit in &units {
         tx.execute(
@@ -457,7 +391,6 @@ pub fn claim(db: &mut Connection) -> Result<Option<Batch>, AppError> {
         profile,
         content,
         system,
-        output_limit: output_limit as u32,
         plain,
         units,
     }))
@@ -617,10 +550,17 @@ pub fn finish(
     } else {
         "failed"
     };
-    tx.execute("UPDATE translation_batches SET status=?2,finished_at=unixepoch(),inputs=?3,outputs=?4,error=?5,
-        latency_ms=?6,provider_request=?7,reasoning=?8 WHERE id=?1 AND status='sent'",
-        params![batch.id,status,completion.and_then(|c|c.input).map(|v|v as i64),completion.and_then(|c|c.output).map(|v|v as i64),error,
-            elapsed_ms as i64,completion.and_then(|c| c.request_id.as_deref()),completion.and_then(|c|c.reasoning).map(|v|v as i64)])?;
+    tx.execute(
+        "UPDATE translation_batches SET status=?2,finished_at=unixepoch(),error=?3,
+        latency_ms=?4,provider_request=?5 WHERE id=?1 AND status='sent'",
+        params![
+            batch.id,
+            status,
+            error,
+            elapsed_ms as i64,
+            completion.and_then(|c| c.request_id.as_deref())
+        ],
+    )?;
     if state == "cancelled" {
         tx.execute("UPDATE translation_units SET state='cancelled',generation=NULL WHERE job_id=?1 AND generation=?2",
             params![batch.job,batch.id])?;
@@ -697,7 +637,6 @@ pub enum Action {
     Resume,
     Cancel,
     Retry,
-    LiftBudget,
 }
 
 pub fn control(db: &mut Connection, job: i64, action: Action) -> Result<(), AppError> {
@@ -706,7 +645,7 @@ pub fn control(db: &mut Connection, job: i64, action: Action) -> Result<(), AppE
         Action::Pause => tx.execute("UPDATE translation_jobs SET state='paused' WHERE id=?1 AND state IN ('queued','running','retry')",[job])?,
         Action::Resume => tx.execute("UPDATE translation_jobs SET state='queued' WHERE id=?1 AND state='paused'",[job])?,
         Action::Cancel => {
-            let n=tx.execute("UPDATE translation_jobs SET state='cancelled',finished_at=unixepoch() WHERE id=?1 AND state IN ('queued','running','retry','paused','budget','failed')",[job])?;
+            let n=tx.execute("UPDATE translation_jobs SET state='cancelled',finished_at=unixepoch() WHERE id=?1 AND state IN ('queued','running','retry','paused','failed')",[job])?;
             if n>0 { tx.execute("UPDATE translation_units SET state='cancelled' WHERE job_id=?1 AND state='pending'",[job])?; }
             n
         },
@@ -715,7 +654,6 @@ pub fn control(db: &mut Connection, job: i64, action: Action) -> Result<(), AppE
             if n>0 { tx.execute("UPDATE translation_units SET state='pending',attempt=0,retry_at=0 WHERE job_id=?1 AND state IN ('failed','pending')",[job])?; }
             n
         },
-        Action::LiftBudget => tx.execute("UPDATE translation_jobs SET state='queued',token_limit=NULL,cost_limit=NULL,error=NULL WHERE id=?1 AND state='budget'",[job])?,
     };
     if changed == 0 {
         return Err(AppError::Ai("ai_state"));
@@ -726,7 +664,7 @@ pub fn control(db: &mut Connection, job: i64, action: Action) -> Result<(), AppE
 }
 
 pub fn statuses(db: &Connection) -> Result<Value, AppError> {
-    let mut query = db.prepare("SELECT j.id,j.document_id,j.state,j.scope,j.estimate,j.error,p.saved,
+    let mut query = db.prepare("SELECT j.id,j.document_id,j.state,j.scope,j.error,p.saved,
         EXISTS(SELECT 1 FROM translation_jobs old WHERE old.document_id=j.document_id AND old.parser_version=j.parser_version AND old.document_hash=j.document_hash AND old.state='complete')
         FROM translation_jobs j JOIN ai_profiles p ON p.id=j.profile_id
         JOIN documents d ON d.id=j.document_id AND d.sha256=j.document_hash
@@ -739,13 +677,12 @@ pub fn statuses(db: &Connection) -> Result<Value, AppError> {
             r.get::<_, i64>(1)?,
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
-            r.get::<_, String>(4)?,
-            r.get::<_, Option<String>>(5)?,
-            r.get::<_, String>(6)?,
-            r.get::<_, bool>(7)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, String>(5)?,
+            r.get::<_, bool>(6)?,
         ))
     })? {
-        let (id, doc, state, scope, estimate, error, profile, readable) = row?;
+        let (id, doc, state, scope, error, profile, readable) = row?;
         let sentences: i64 = db.query_row(
             "SELECT count(*)
              FROM (SELECT target,count(*) AS completed FROM translation_units
@@ -754,24 +691,16 @@ pub fn statuses(db: &Connection) -> Result<Value, AppError> {
             [id],
             |r| r.get(0),
         )?;
-        let usage = db.query_row("SELECT count(*),coalesce(sum(status='sent'),0),coalesce(sum(status='uncertain'),0),
-            coalesce(sum(status IN ('uncertain','failed','partial')),0),sum(inputs),sum(outputs),
-            coalesce(sum(status<>'sent' AND (inputs IS NULL OR outputs IS NULL)),0),max(CASE WHEN status='sent' THEN id END),coalesce(sum(retries),0)
+        let batches = db.query_row("SELECT count(*),coalesce(sum(status='sent'),0),coalesce(sum(status='uncertain'),0),
+            coalesce(sum(status IN ('uncertain','failed','partial')),0),max(CASE WHEN status='sent' THEN id END),coalesce(sum(retries),0)
             FROM translation_batches WHERE job_id=?1",[id],|r|Ok((r.get::<_,u32>(0)?,r.get::<_,u32>(1)?,
-                r.get::<_,u32>(2)?,r.get::<_,u32>(3)?,r.get::<_,Option<i64>>(4)?.map(|v|v as u64),r.get::<_,Option<i64>>(5)?.map(|v|v as u64),
-                r.get::<_,u32>(6)?,r.get::<_,Option<i64>>(7)?,r.get::<_,u32>(8)?)))?;
+                r.get::<_,u32>(2)?,r.get::<_,u32>(3)?,r.get::<_,Option<i64>>(4)?,r.get::<_,u32>(5)?)))?;
         let profile: Profile = json_read(profile)?;
         let scope: Scope = json_read(scope)?;
-        let estimate: Estimate = json_read(estimate)?;
-        let cost = match (usage.4, usage.5) {
-            (Some(i), Some(o)) => profile.cost(i, o),
-            _ => None,
-        };
-        result.push(json!({"id":id,"document":doc,"state":state,"scope":scope,"estimate":estimate,
+        result.push(json!({"id":id,"document":doc,"state":state,"scope":scope,
             "readable":readable,"error":error,"model":profile.model,
-            "sentencesDone":sentences,"requests":usage.0,"active":usage.1,
-            "uncertain":usage.2,"failedRequests":usage.3,"inputTokens":usage.4,"outputTokens":usage.5,
-            "unknownUsage":usage.6,"currentBatch":usage.7,"retries":usage.8,"cost":cost}));
+            "sentencesDone":sentences,"requests":batches.0,"active":batches.1,
+            "uncertain":batches.2,"failedRequests":batches.3,"currentBatch":batches.4,"retries":batches.5}));
     }
     Ok(json!(result))
 }

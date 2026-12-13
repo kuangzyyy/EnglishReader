@@ -31,9 +31,6 @@ export interface Answer {
   content: string;
   state: "running" | "complete" | "stopped" | "failed";
   error: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cost: number | null;
   elapsedMs: number | null;
   contextMs: number;
 }
@@ -47,7 +44,6 @@ export interface Turn {
 }
 
 export type ReferenceMode = "none" | "selected" | "full";
-export type FullEstimate = { tokens: number; capacity: number; fits: boolean };
 
 type StreamEvent =
   | { type: "delta"; answer: number; text: string }
@@ -74,8 +70,6 @@ function local<T>(
 }
 
 export const companion = {
-  fullEstimate: (document: number, question: string) =>
-    local<FullEstimate>("full_estimate", document, { question }),
   list: (document: number) =>
     local<{ threads: Thread[]; model: string | null }>("list", document),
   create: (document: number) => local<number>("create", document),

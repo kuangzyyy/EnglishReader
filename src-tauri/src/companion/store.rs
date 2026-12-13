@@ -4,7 +4,6 @@ use serde_json::{Value, from_str, json};
 use crate::error::AppError;
 
 use super::context::{self, Citation};
-use super::network::Usage;
 
 pub const PAGE_SIZE: usize = 24;
 
@@ -102,16 +101,14 @@ pub fn history(
     records.truncate(PAGE_SIZE);
     let mut turns = Vec::new();
     let mut answers = db.prepare_cached(
-        "SELECT id,model,content,state,error,input_tokens,output_tokens,cost,
-        elapsed_ms,context_ms,created_at FROM chat_answers WHERE turn_id=?1 ORDER BY id",
+        "SELECT id,model,content,state,error,elapsed_ms,context_ms,created_at FROM chat_answers WHERE turn_id=?1 ORDER BY id",
     )?;
     for (id, question, citations, created) in records.into_iter().rev() {
         let items = answers.query_map([id], |r| Ok(json!({
             "id":r.get::<_,i64>(0)?,"model":r.get::<_,String>(1)?,"content":r.get::<_,String>(2)?,
             "state":r.get::<_,String>(3)?,"error":r.get::<_,Option<String>>(4)?,
-            "inputTokens":r.get::<_,Option<i64>>(5)?,"outputTokens":r.get::<_,Option<i64>>(6)?,
-            "cost":r.get::<_,Option<f64>>(7)?,"elapsedMs":r.get::<_,Option<i64>>(8)?,
-            "contextMs":r.get::<_,i64>(9)?,"createdAt":r.get::<_,i64>(10)?
+            "elapsedMs":r.get::<_,Option<i64>>(5)?,
+            "contextMs":r.get::<_,i64>(6)?,"createdAt":r.get::<_,i64>(7)?
         })))?.collect::<rusqlite::Result<Vec<_>>>()?;
         turns.push(json!({"id":id,"question":question,"citations":from_str::<Value>(&citations).map_err(|_| AppError::Internal)?,
             "createdAt":created,"answers":items}));
@@ -200,40 +197,16 @@ pub fn insert_answer(
     turn: i64,
     model: &str,
     context_ms: u64,
-    estimated_input: u64,
-    reserved_output: u32,
 ) -> Result<i64, AppError> {
     db.execute(
         "UPDATE chat_threads SET updated_at=unixepoch() WHERE id=?1",
         [thread],
     )?;
     db.execute(
-        "INSERT INTO chat_answers(turn_id,model,context_ms,state,estimated_input,reserved_output)
-         VALUES(?1,?2,?3,'running',?4,?5)",
-        params![
-            turn,
-            model,
-            context_ms as i64,
-            estimated_input as i64,
-            reserved_output
-        ],
+        "INSERT INTO chat_answers(turn_id,model,context_ms,state) VALUES(?1,?2,?3,'running')",
+        params![turn, model, context_ms as i64],
     )?;
     Ok(db.last_insert_rowid())
-}
-
-pub fn spent(db: &Connection, thread: i64) -> Result<(u64, u64), AppError> {
-    Ok(db
-        .prepare_cached(
-            "SELECT coalesce(sum(coalesce(a.input_tokens,a.estimated_input)),0),
-                coalesce(sum(coalesce(a.output_tokens,a.reserved_output)),0)
-         FROM chat_answers a JOIN chat_turns t ON t.id=a.turn_id WHERE t.thread_id=?1",
-        )?
-        .query_row([thread], |row| {
-            Ok((
-                row.get::<_, i64>(0)?.max(0) as u64,
-                row.get::<_, i64>(1)?.max(0) as u64,
-            ))
-        })?)
 }
 
 pub fn checkpoint(db: &Connection, id: i64, content: &str) -> Result<(), AppError> {
@@ -248,23 +221,17 @@ pub struct Finished<'a> {
     pub content: &'a str,
     pub state: &'static str,
     pub error: Option<&'static str>,
-    pub usage: Usage,
-    pub cost: Option<f64>,
     pub elapsed_ms: u64,
 }
 
 pub fn finish(db: &Connection, id: i64, answer: Finished<'_>) -> Result<(), AppError> {
     db.execute(
-        "UPDATE chat_answers SET content=?2,state=?3,error=?4,input_tokens=?5,
-        output_tokens=?6,cost=?7,elapsed_ms=?8 WHERE id=?1 AND state='running'",
+        "UPDATE chat_answers SET content=?2,state=?3,error=?4,elapsed_ms=?5 WHERE id=?1 AND state='running'",
         params![
             id,
             answer.content,
             answer.state,
             answer.error,
-            answer.usage.input.map(|n| n as i64),
-            answer.usage.output.map(|n| n as i64),
-            answer.cost,
             answer.elapsed_ms as i64
         ],
     )?;

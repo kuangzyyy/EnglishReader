@@ -56,10 +56,7 @@ test("本机真实模型完整翻译单栏短文、技术长句和双栏 AI 样�
       parallel: 1,
       timeoutSeconds: 110,
       retries: 3,
-      contextTokens: 4096,
-      outputTokens: 2200,
-      inputPrice: null,
-      outputPrice: null,
+
       jsonMode: true,
       jsonSchema: true,
       disableThinking: true,
@@ -82,7 +79,7 @@ test("本机真实模型完整翻译单栏短文、技术长句和双栏 AI 样�
     finishMeasurement = await sampleWorkingSet(app.pid);
     const started = performance.now();
     const timing = new Map<number, number>();
-    const estimates = await Promise.all(
+    await Promise.all(
       ids.map(async (id) => {
         const prior = resumed ? await currentJob(page, id) : undefined;
         if (prior?.state === "failed")
@@ -139,7 +136,7 @@ test("本机真实模型完整翻译单栏短文、技术长句和双栏 AI 样�
       }
       const batches = await dbQuery(
         app.db,
-        "SELECT status,inputs,outputs,latency_ms,count,sentences,retries,error,reasoning FROM translation_batches WHERE job_id=? ORDER BY id",
+        "SELECT status,latency_ms,count,sentences,retries,error FROM translation_batches WHERE job_id=? ORDER BY id",
         [job.id],
       );
       const failedTargets = await dbQuery(
@@ -155,7 +152,6 @@ test("本机真实模型完整翻译单栏短文、技术长句和双栏 AI 样�
       report.push({
         job,
         sample: samples[position]!.split(/[\\/]/).at(-1),
-        estimate: estimates[position]!.quote.estimate,
         ms: timing.get(id),
         sentences,
         batches,
@@ -183,7 +179,7 @@ test("本机真实模型完整翻译单栏短文、技术长句和双栏 AI 样�
     for (const item of report) {
       expect(item.job.state).toBe("complete");
       expect(item.job.sentencesDone).toBe(item.job.scope.sentences);
-      expect(item.job.inputTokens).toBeGreaterThan(0);
+      expect(item.job.requests).toBeGreaterThan(0);
     }
   } finally {
     await finishMeasurement?.();

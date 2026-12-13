@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{error::AppError, translation::config::Profile};
+use crate::error::AppError;
+
+pub const MAX_REQUEST_BYTES: usize = 12_000_000;
+const MAX_HISTORY_BYTES: usize = 8_192;
 
 pub const PROMPT: &str = include_str!("prompt.txt");
 
@@ -103,37 +106,24 @@ pub fn user_message(question: &str, citations: &[Citation]) -> Value {
     json!({"role":"user","content":value.to_string()})
 }
 
-fn budget_for(message: &Value) -> u64 {
-    crate::translation::plan::input_tokens(message["content"].as_str().unwrap_or_default())
-}
-
-pub fn estimated_input(messages: &[Value]) -> u64 {
-    messages.iter().map(budget_for).sum::<u64>() + 32
+fn message_bytes(message: &Value) -> usize {
+    message["content"].as_str().map_or(0, str::len)
 }
 
 pub fn compose(
-    profile: &Profile,
     current: Value,
     recent: impl IntoIterator<Item = [Value; 2]>,
 ) -> Result<Vec<Value>, AppError> {
     let system = json!({"role":"system","content": PROMPT});
-    let maximum = u64::from(profile.context_tokens.saturating_sub(profile.output_tokens));
-    let required = budget_for(&system) + budget_for(&current) + 32;
-    if required > maximum {
+    let required = message_bytes(&system) + message_bytes(&current);
+    if required > MAX_REQUEST_BYTES {
         return Err(AppError::Ai("chat_context"));
     }
-    let target = u64::from(profile.chat_input_tokens.unwrap_or(4096));
-    let history_budget = u64::from(profile.chat_history_tokens.unwrap_or(2048));
-    let budget = maximum.min(if required > target {
-        required + history_budget
-    } else {
-        target
-    });
     let mut history = Vec::new();
     let mut carried = 0;
     for pair in recent {
-        carried += pair.iter().map(budget_for).sum::<u64>();
-        if carried > history_budget || required + carried > budget {
+        carried += pair.iter().map(message_bytes).sum::<usize>();
+        if carried > MAX_HISTORY_BYTES || required + carried > MAX_REQUEST_BYTES {
             break;
         }
         history.push(pair);
@@ -150,12 +140,6 @@ mod tests {
 
     #[test]
     fn keeps_the_entire_explicit_quote_and_drops_old_turns_in_pairs() {
-        let profile = Profile {
-            context_tokens: 2600,
-            output_tokens: 512,
-            chat_history_tokens: Some(256),
-            ..Profile::default()
-        };
         let quote = Citation {
             text: "The entire explicit quotation.".repeat(12),
             page_from: 1,
@@ -174,18 +158,18 @@ mod tests {
             ],
             [
                 user_message("过早的问题", &[]),
-                json!({"role":"assistant","content":"a".repeat(3000)}),
+                json!({"role":"assistant","content":"a".repeat(MAX_HISTORY_BYTES)}),
             ],
         ];
-        let result = compose(&profile, current.clone(), history).unwrap();
+        let result = compose(current.clone(), history).unwrap();
         assert_eq!(result.len(), 4);
         assert_eq!(result[2]["content"], "recent");
         assert_eq!(result.last(), Some(&current));
         let user: Value = serde_json::from_str(result[3]["content"].as_str().unwrap()).unwrap();
         assert_eq!(user["citations"][0]["text"], quote.text);
-        let too_long = user_message(&"a".repeat(9000), &[]);
+        let too_long = user_message(&"a".repeat(MAX_REQUEST_BYTES), &[]);
         assert!(matches!(
-            compose(&profile, too_long, []),
+            compose(too_long, []),
             Err(AppError::Ai("chat_context"))
         ));
     }

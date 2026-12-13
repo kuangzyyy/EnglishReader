@@ -9,17 +9,9 @@ export interface Profile {
   parallel: number;
   timeoutSeconds: number;
   retries: number;
-  contextTokens: number;
-  outputTokens: number;
-  inputPrice: number | null;
-  outputPrice: number | null;
   jsonMode: boolean;
   jsonSchema: boolean;
   disableThinking: boolean;
-  chatInputTokens?: number | null;
-  chatHistoryTokens?: number | null;
-  chatSessionTokens?: number | null;
-  chatSessionCost?: number | null;
 }
 
 export interface Scope {
@@ -34,18 +26,11 @@ export interface Scope {
   unreadable: number;
 }
 
-export interface Estimate {
+export interface TranslationPreview {
   scope: Scope;
-  estimate: {
-    input: number;
-    output: number;
-    batches: number;
-    cost: number | null;
-  };
   baseUrl: string;
   model: string;
   profileId: string;
-  priceConfigured: boolean;
 }
 
 export const jobLabels = {
@@ -53,7 +38,6 @@ export const jobLabels = {
   running: "正在翻译",
   paused: "已暂停",
   retry: "等待重试",
-  budget: "达到预算限制",
   failed: "翻译失败",
   cancelled: "已取消",
   partial: "部分内容不可处理",
@@ -65,7 +49,6 @@ export interface Job {
   document: number;
   state: keyof typeof jobLabels;
   scope: Scope;
-  estimate: Estimate["estimate"];
   error: string | null;
   readable: boolean;
   model: string;
@@ -75,14 +58,10 @@ export interface Job {
   uncertain: number;
   failedRequests: number;
   retries: number;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  unknownUsage: number;
   currentBatch: number | null;
-  cost: number | null;
 }
 
-export type Operation = "pause" | "resume" | "retry" | "cancel" | "lift_budget";
+export type Operation = "pause" | "resume" | "retry" | "cancel";
 
 function call<T>(action: string, args?: Record<string, unknown>) {
   return desktopCommand<T>("ai_request", { request: { action, ...args } });
@@ -94,14 +73,13 @@ export const translationApi = {
     call<void>("save", { profile, key, delete: remove }),
   test: (profile: Profile, key: string | null) =>
     call<boolean>("test", { profile, key }),
-  estimate: (document: number) => call<Estimate>("estimate", { document }),
+  prepare: (document: number) =>
+    call<TranslationPreview>("prepare", { document }),
   start: (
     document: number,
     profileId: string,
     confirmed: boolean,
     replace: boolean,
-    tokenLimit: number | null,
-    costLimit: number | null,
   ) =>
     call<number>("start", {
       request: {
@@ -109,8 +87,6 @@ export const translationApi = {
         profileId,
         confirmed,
         replace,
-        tokenLimit,
-        costLimit,
       },
     }),
   statuses: () => call<Job[]>("statuses"),

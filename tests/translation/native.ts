@@ -10,7 +10,7 @@ import type {
   PageIndex,
 } from "../../src/features/analysis/types";
 import type {
-  Estimate,
+  TranslationPreview,
   Job,
   Profile,
 } from "../../src/features/translation/api";
@@ -309,19 +309,14 @@ export async function indexed(page: Page, id: number, status = "ready") {
   return stats!;
 }
 
-export async function enqueue(
-  page: Page,
-  document: number,
-  tokenLimit: number | null = null,
-) {
-  const quote = await ai<Estimate>(page, "estimate", { document });
+export async function enqueue(page: Page, document: number) {
+  const quote = await ai<TranslationPreview>(page, "prepare", { document });
   const id = await ai<number>(page, "start", {
     request: {
       document,
       profileId: quote.profileId,
       confirmed: true,
       replace: true,
-      tokenLimit,
     },
   });
   return { id, quote };

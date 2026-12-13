@@ -77,8 +77,7 @@ test("结构化响应连续出错时逐一补译缺失目标并验证缓存对�
         localHttp: true,
         parallel: 1,
         retries: 3,
-        contextTokens: 4096,
-        outputTokens: 2200,
+
         jsonMode: false,
         jsonSchema: false,
       },
@@ -217,10 +216,7 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
       parallel: 3,
       timeoutSeconds: 1,
       retries: 6,
-      contextTokens: 16_384,
-      outputTokens: 4096,
-      inputPrice: 1,
-      outputPrice: 2,
+
       jsonMode: false,
       jsonSchema: false,
       disableThinking: false,
@@ -239,14 +235,7 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
       .getByLabel("请求超时（秒）")
       .fill(String(profile.timeoutSeconds));
     await page.getByLabel("最大重试次数").fill(String(profile.retries));
-    await page
-      .getByLabel("模型上下文上限（Token）")
-      .fill(String(profile.contextTokens));
-    await page
-      .getByLabel("单次输出上限（Token）")
-      .fill(String(profile.outputTokens));
-    await page.getByLabel("每百万输入 Token 单价").fill("1");
-    await page.getByLabel("每百万输出 Token 单价").fill("2");
+    await expect(page.getByText(/Token|单价|费用预算/)).toHaveCount(0);
     await page.getByRole("button", { name: "保存设置" }).click();
     await expect(page.getByText("设置已保存。")).toBeVisible();
     await expect(page.getByLabel("API 密钥")).toHaveValue("");
@@ -284,37 +273,31 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
         join(fixtures, "Translation Queue Fixture.pdf"),
         resolve(".tmp/pdf-fixtures/scan.pdf"),
         join(fixtures, "Translation Checkpoint Fixture.pdf"),
-        join(fixtures, "Translation Budget cancellation Fixture.pdf"),
+        join(fixtures, "Translation Waiting cancellation Fixture.pdf"),
         join(fixtures, "Translation In-flight cancellation Fixture.pdf"),
       ])),
     );
-    const [doc, queued, scan, interruptedDoc, budgetDoc, inflightDoc] = ids as [
-      number,
-      number,
-      number,
-      number,
-      number,
-      number,
-    ];
+    const [doc, queued, scan, interruptedDoc, waitingDoc, inflightDoc] =
+      ids as [number, number, number, number, number, number];
     await indexed(page, doc);
     await indexed(page, queued);
     await indexed(page, scan, "scan");
     await Promise.all(
-      [interruptedDoc, budgetDoc, inflightDoc].map((id) => indexed(page, id)),
+      [interruptedDoc, waitingDoc, inflightDoc].map((id) => indexed(page, id)),
     );
-    await expect(
-      ai(page, "estimate", { document: scan }),
-    ).rejects.toMatchObject({ code: "ai_scan" });
+    await expect(ai(page, "prepare", { document: scan })).rejects.toMatchObject(
+      { code: "ai_scan" },
+    );
     await page.locator(`a[href="#reader/${doc}"]`).click();
     await expect(
       page.getByRole("link", { name: "预览原始 PDF" }),
     ).toBeVisible();
     await expect(page.locator(".pdfViewer canvas")).toHaveCount(0);
-    await page.getByRole("button", { name: "估算全文翻译" }).click();
+    await page.getByRole("button", { name: "翻译全文" }).click();
     await expect(
       page.getByRole("button", { name: "确认开始翻译" }),
     ).toBeDisabled();
-    const guess = await ai<{ profileId: string }>(page, "estimate", {
+    const guess = await ai<{ profileId: string }>(page, "prepare", {
       document: doc,
     });
     await expect(
@@ -344,10 +327,7 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
     mock.options.delayMs = 230;
     await page.getByLabel(/我同意将此 PDF/).check();
     await page.getByRole("button", { name: "确认开始翻译" }).click();
-    const jobB = await enqueue(page, queued, 1);
-    await state(page, queued, "budget");
-    expect((await job(page, queued))?.requests).toBe(0);
-    await ai(page, "control", { job: jobB.id, operation: "lift_budget" });
+    await enqueue(page, queued);
     await expect(
       page.getByRole("progressbar", { name: "翻译总进度" }),
     ).toBeVisible();
@@ -367,9 +347,17 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
     ]);
     expect(a.sentencesDone).toBe(a.scope.sentences);
     expect(b.sentencesDone).toBe(b.scope.sentences);
-    expect(a.inputTokens).toBeGreaterThan(0);
+    expect(a.requests).toBeGreaterThan(0);
+    expect(
+      await dbQuery(
+        app.db,
+        `SELECT count(*) FROM translation_batches
+         WHERE job_id IN (?, ?) AND (inputs IS NOT NULL OR outputs IS NOT NULL
+           OR est_input != 0 OR est_output != 0)`,
+        [a.id, b.id],
+      ),
+    ).toEqual([[0]]);
     expect(a.failedRequests + b.failedRequests).toBeGreaterThan(0);
-    expect(a.unknownUsage + b.unknownUsage).toBeGreaterThan(0);
     expect(mock.stats.injected).toBe(true);
     const peak = await dbQuery<[[number]]>(
       app.db,
@@ -390,14 +378,13 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
       true,
     );
 
-    // Persist an incomplete job while retaining previously completed work for the same book.
+    // The checkpoint fixture spans at least three batches, leaving work after an in-flight batch finishes.
     mock.options.faults = [];
     await ai(page, "save", {
       profile: {
         ...profile,
         parallel: 1,
         timeoutSeconds: 4,
-        outputTokens: 768,
       },
       key: null,
       delete: false,
@@ -508,11 +495,7 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
 
     expect((await enqueue(page, queued)).id).toBe(b.id);
     expect(mock.stats.total).toBe(count);
-    const cancel = await enqueue(page, budgetDoc, 1);
-    await state(page, budgetDoc, "budget");
-    await ai(page, "control", { job: cancel.id, operation: "cancel" });
-    expect((await state(page, budgetDoc, "cancelled")).readable).toBe(false);
-    mock.options.delayMs = 850;
+    mock.options.delayMs = 2000;
     await ai(page, "save", {
       profile: { ...profile, parallel: 1, timeoutSeconds: 4 },
       key: null,
@@ -523,6 +506,11 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
     await expect
       .poll(() => mock.stats.total, { intervals: [40, 80, 120] })
       .toBe(beforeCancel + 1);
+    // Leave a request in flight in the only worker slot while cancelling a waiting job.
+    const waiting = await enqueue(page, waitingDoc);
+    expect((await state(page, waitingDoc, "queued")).requests).toBe(0);
+    await ai(page, "control", { job: waiting.id, operation: "cancel" });
+    expect((await state(page, waitingDoc, "cancelled")).requests).toBe(0);
     await ai(page, "control", { job: inflight.id, operation: "cancel" });
     await state(page, inflightDoc, "cancelled");
     await expect
@@ -555,7 +543,7 @@ test("发布版使用 Windows 凭据和 Mock 完成翻译、断点恢复及零�
         await dbQuery(
           app.db,
           `SELECT count(*) FROM ${table} WHERE ${where} IN (?, ?, ?, ?, ?)`,
-          [a.id, b.id, interrupted.id, cancel.id, inflight.id],
+          [a.id, b.id, interrupted.id, waiting.id, inflight.id],
         ),
       ).toEqual([[0]]);
     }

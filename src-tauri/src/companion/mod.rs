@@ -33,10 +33,6 @@ pub enum Local {
     Create {
         document: i64,
     },
-    FullEstimate {
-        document: i64,
-        question: String,
-    },
     Read {
         document: i64,
         thread: i64,
@@ -142,12 +138,6 @@ pub async fn companion_local(
         app.state::<Storage>().with_connection(|db| match request {
             Local::List { document } => store::list(db, document),
             Local::Create { document } => Ok(json!(store::new(db, document)?)),
-            Local::FullEstimate { document, question } => full::estimate(
-                db,
-                document,
-                &question,
-                &config::active(db)?.unwrap_or_default(),
-            ),
             Local::Read {
                 document,
                 thread,
@@ -252,22 +242,7 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
                 existing.unwrap_or(i64::MAX),
                 matches!(mode, ReferenceMode::Selected),
             )?;
-            let messages = context::compose(&profile, current, recent)?;
-            let estimated = context::estimated_input(&messages);
-            if profile.chat_session_tokens.is_some() || profile.chat_session_cost.is_some() {
-                let (input, output) = store::spent(&tx, thread)?;
-                let input = input + estimated;
-                let output = output + u64::from(profile.output_tokens);
-                if profile
-                    .chat_session_tokens
-                    .is_some_and(|limit| input + output > limit)
-                    || profile.chat_session_cost.is_some_and(|limit| {
-                        profile.cost(input, output).is_none_or(|cost| cost > limit)
-                    })
-                {
-                    return Err(AppError::Ai("chat_budget"));
-                }
-            }
+            let messages = context::compose(current, recent)?;
             if key.as_ref().is_some_and(|key| {
                 messages.iter().any(|message| {
                     message["content"]
@@ -287,8 +262,6 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
                 turn,
                 &profile.model,
                 context_started.elapsed().as_millis() as u64,
-                estimated,
-                profile.output_tokens,
             )?;
             tx.commit()?;
             Ok((id, turn, profile, endpoint, key, messages))
@@ -326,7 +299,7 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
                 cancelled.store(true, Ordering::Release);
             }
         };
-        let (usage, outcome) = network::send(
+        let outcome = network::send(
             &profile,
             &endpoint,
             key.as_deref(),
@@ -350,11 +323,6 @@ fn start(app: AppHandle, request: Start, events: Channel<Event>) -> Result<Value
                     content: &answer,
                     state: status,
                     error,
-                    usage,
-                    cost: usage
-                        .input
-                        .zip(usage.output)
-                        .and_then(|(input, output)| profile.cost(input, output)),
                     elapsed_ms: started.elapsed().as_millis() as u64,
                 },
             )

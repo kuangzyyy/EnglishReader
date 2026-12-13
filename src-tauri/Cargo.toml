@@ -1,6 +1,6 @@
 [package]
 name = "englishreader"
-version = "0.9.1"
+version = "1.0.0"
 description = "EnglishReader Windows desktop application"
 edition = "2024"
 license = "MIT"

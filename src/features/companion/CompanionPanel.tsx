@@ -103,16 +103,8 @@ function Reply({
         <div className="chat-answer-meta">
           {text && <CopyText text={text} label="复制回答" />}
           <small>
-            {answer.inputTokens === null || answer.outputTokens === null
-              ? "用量未知"
-              : "输入 " +
-                answer.inputTokens +
-                " · 输出 " +
-                answer.outputTokens +
-                " Token"}
-            {answer.cost !== null && " · 费用 " + answer.cost.toPrecision(3)}
             {answer.elapsedMs !== null &&
-              " · " + (answer.elapsedMs / 1000).toFixed(2) + " 秒"}
+              (answer.elapsedMs / 1000).toFixed(2) + " 秒"}
           </small>
         </div>
       )}
@@ -217,7 +209,6 @@ export function CompanionPanel({
   const canSend =
     Boolean(chat.draft.trim()) &&
     !chat.busy &&
-    (chat.mode !== "full" || Boolean(chat.full?.estimate?.fits)) &&
     (chat.mode !== "selected" ||
       !chat.supplement ||
       !chat.citations.some((item) => item.pending));
@@ -463,12 +454,7 @@ export function CompanionPanel({
           </select>
         </label>
         {chat.mode === "full" && (
-          <p role="status" className="text-sm text-muted">
-            {chat.full?.error ??
-              (chat.full?.estimate
-                ? `预计输入至少 ${chat.full.estimate.tokens.toLocaleString("zh-CN")} Token，当前可用 ${chat.full.estimate.capacity.toLocaleString("zh-CN")}。 ${chat.full.estimate.fits ? "每次发送会重新附上全文。" : "全文超出容量，请调整模型设置或改用选中引用。"}`
-                : "正在估算全文用量…")}
-          </p>
+          <p className="text-sm text-muted">每次发送会附上当前 PDF 的全文。</p>
         )}
         {chat.mode === "selected" && chat.citations.length === 0 && (
           <p className="text-sm text-muted">

@@ -13,24 +13,12 @@ pub struct Profile {
     pub parallel: u32,
     pub timeout_seconds: u32,
     pub retries: u32,
-    pub context_tokens: u32,
-    pub output_tokens: u32,
-    pub input_price: Option<f64>,
-    pub output_price: Option<f64>,
     #[serde(default)]
     pub json_mode: bool,
     #[serde(default)]
     pub json_schema: bool,
     #[serde(default)]
     pub disable_thinking: bool,
-    #[serde(default)]
-    pub chat_input_tokens: Option<u32>,
-    #[serde(default)]
-    pub chat_history_tokens: Option<u32>,
-    #[serde(default)]
-    pub chat_session_tokens: Option<u64>,
-    #[serde(default)]
-    pub chat_session_cost: Option<f64>,
 }
 
 impl Default for Profile {
@@ -42,17 +30,9 @@ impl Default for Profile {
             parallel: 3,
             timeout_seconds: 90,
             retries: 3,
-            context_tokens: 16_384,
-            output_tokens: 4096,
-            input_price: None,
-            output_price: None,
             json_mode: false,
             json_schema: false,
             disable_thinking: false,
-            chat_input_tokens: None,
-            chat_history_tokens: None,
-            chat_session_tokens: None,
-            chat_session_cost: None,
         }
     }
 }
@@ -74,25 +54,6 @@ impl Profile {
             || !(1..=8).contains(&self.parallel)
             || !(1..=600).contains(&self.timeout_seconds)
             || self.retries > 10
-            || !(2048..=2_000_000).contains(&self.context_tokens)
-            || !(256..=65_536).contains(&self.output_tokens)
-            || self.output_tokens >= self.context_tokens
-            || self
-                .chat_input_tokens
-                .is_some_and(|n| !(512..=2_000_000).contains(&n))
-            || self.chat_history_tokens.is_some_and(|n| n > 2_000_000)
-            || self
-                .chat_session_tokens
-                .is_some_and(|n| !(256..=1_000_000_000).contains(&n))
-            || self.chat_session_cost.is_some_and(|n| {
-                !n.is_finite()
-                    || !(0.000001..=1_000_000.0).contains(&n)
-                    || self.cost(0, 0).is_none()
-            })
-            || [self.input_price, self.output_price]
-                .into_iter()
-                .flatten()
-                .any(|p| !p.is_finite() || !(0.0..=1e6).contains(&p))
         {
             return Err(bad);
         }
@@ -127,10 +88,6 @@ impl Profile {
             hash(self.endpoint()?.as_str())
         ))
     }
-
-    pub fn cost(&self, input: u64, output: u64) -> Option<f64> {
-        Some((input as f64 * self.input_price? + output as f64 * self.output_price?) / 1_000_000.0)
-    }
 }
 
 pub fn loopback(url: &Url) -> bool {
@@ -143,11 +100,20 @@ pub fn loopback(url: &Url) -> bool {
 }
 
 pub fn active(db: &Connection) -> Result<Option<Profile>, AppError> {
-    let json: Option<String> = db.query_row(
-        "SELECT p.saved FROM ai_profiles p JOIN app_metadata m ON p.id=m.value WHERE m.key='ai_profile'",
-        [], |row| row.get(0),
+    Ok(active_record(db)?.map(|(_, profile)| profile))
+}
+
+pub fn active_record(db: &Connection) -> Result<Option<(String, Profile)>, AppError> {
+    let record = db.query_row(
+        "SELECT p.id,p.saved FROM ai_profiles p JOIN app_metadata m ON p.id=m.value WHERE m.key='ai_profile'",
+        [], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
     ).optional()?;
-    json.map(|json| serde_json::from_str(&json).map_err(|_| AppError::Ai("ai_config")))
+    record
+        .map(|(id, json)| {
+            serde_json::from_str(&json)
+                .map(|profile| (id, profile))
+                .map_err(|_| AppError::Ai("ai_config"))
+        })
         .transpose()
 }
 
